@@ -14,7 +14,7 @@ function fileExtension(type){return type.includes('mp4')?'m4a':type.includes('og
 async function save(){if(!current||!db)return;await store('projects','put',current)}
 async function history(){let projects=await store('projects','getAll');projects.sort((a,b)=>b.created.localeCompare(a.created));const node=$('history');node.replaceChildren();if(!projects.length){node.textContent='아직 저장된 회의가 없습니다.';return}for(const p of projects){const row=document.createElement('div');row.className='list-item';const info=document.createElement('div');const name=document.createElement('strong');name.textContent=p.title;const line=document.createElement('small');line.textContent=new Date(p.created).toLocaleString('ko-KR')+' · '+Math.round(p.blob.size/1024)+' KB';info.append(name,document.createElement('br'),line);const btn=document.createElement('button');btn.className='outline';btn.textContent='열기';btn.onclick=async()=>{if(rec&&rec.state!=='inactive'){alert('녹음 종료 후 열어주세요.');return}current=p;activate();show('review')};row.append(info,btn);node.append(row)}}
 function activate(){if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(current.blob);for(const id of ['audio','reviewAudio']){$(id).src=audioUrl;$(id).hidden=false}$('title').value=current.title;status('audioInfo',current.name+' · '+(current.blob.size/1048576).toFixed(2)+' MB'+(current.relativePath?' · '+current.relativePath:''));renderReview()}
-async function chooseFolder(){if(!window.showDirectoryPicker){status('recordStatus','이 브라우저는 폴더 직접 저장을 지원하지 않습니다. 원본 다운로드를 사용하세요.');return}try{folder=await showDirectoryPicker({mode:'readwrite'});await store('settings','put',folder,'folder');$('folder').value=folder.name}catch(e){if(e.name!=='AbortError')status('recordStatus','폴더 접근 실패: '+e.message)}}
+async function chooseFolder(){if(!window.showDirectoryPicker){status('recordStatus','이 브라우저는 폴더 직접 저장을 지원하지 않습니다. 원본 다운로드를 사용하세요.');return}try{folder=await showDirectoryPicker({mode:'readwrite'});await store('settings','put',folder,'folder');$('folder').value=folder.name;try{await writeSettingsFile()}catch(e){status('recordStatus','폴더 지정 완료 · 설정 파일 저장 실패')}}catch(e){if(e.name!=='AbortError')status('recordStatus','폴더 접근 실패: '+e.message)}}
 async function writeOriginal(p){if(!folder)return;try{if(await folder.queryPermission({mode:'readwrite'})!=='granted')throw new Error('폴더 권한을 다시 지정해 주세요.');const dir=await folder.getDirectoryHandle(p.date,{create:true});const ext=p.name.includes('.')?p.name.split('.').pop().replace(/[^a-zA-Z0-9]/g,''):'webm';const name=p.date+'_'+p.id+'.'+ext;const handle=await dir.getFileHandle(name,{create:true});const w=await handle.createWritable();await w.write(p.blob);await w.close();p.relativePath=p.date+'/'+name;await save()}catch(e){status('recordStatus','원본은 브라우저에 저장됨. 폴더 복사 실패: '+e.message)}}
 async function addAudio(blob,name,duration){current=newProject(blob,name,duration);await save();activate();await writeOriginal(current);activate();await history();status('recordStatus',current.relativePath?'원본 저장 완료: '+current.relativePath:'브라우저 원본 저장 완료. 필요시 다운로드하세요.')}
 $('chooseFolder').onclick=chooseFolder;$('importBtn').onclick=()=>{if(!rec||rec.state==='inactive')$('file').click()};$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await addAudio(f,f.name,0)}catch(x){status('recordStatus','저장 실패: '+x.message)}e.target.value=''};
@@ -46,7 +46,55 @@ async function jsonFetch(url,opts){const r=await fetch(url,opts);if(!r.ok)throw 
 const base='https://generativelanguage.googleapis.com/v1beta/';
 function key(){const k=$('geminiKey').value.trim();if(!k)throw new Error('AI 설정에서 Gemini API 키를 입력하세요.');return k}
 async function discover(){const k=key();let models=[],page='';do{let d=await jsonFetch(base+'models?pageSize=100'+(page?'&pageToken='+encodeURIComponent(page):''),{headers:{'x-goog-api-key':k}});models.push(...(d.models||[]));page=d.nextPageToken}while(page);const options=models.filter(m=>/^models\/gemini-\d+(?:\.\d+)?-flash$/.test(m.name)&&m.supportedGenerationMethods?.includes('generateContent'));options.sort((a,b)=>parseFloat(b.name.match(/\d+(?:\.\d+)?/)[0])-parseFloat(a.name.match(/\d+(?:\.\d+)?/)[0]));if(!options.length)throw new Error('사용 가능한 안정 Flash 모델을 찾지 못했습니다.');geminiModel=options[0].name;status('geminiStatus','연결 성공: '+geminiModel);return geminiModel}
-$('geminiKey').oninput=()=>{geminiModel='';status('geminiStatus','')};$('checkGemini').onclick=async()=>{try{status('geminiStatus','모델 조회 중…');await discover()}catch(e){status('geminiStatus',e.message)}};
+let deviceId=null, vaultKey=null, vaultRecord=null;
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rememberLabel=make('label',undefined,'check');
+const rememberBox=make('input');rememberBox.type='checkbox';rememberBox.id='rememberGemini';
+rememberLabel.append(rememberBox,document.createTextNode('이 브라우저에서 내 API 키 자동 기억 (암호화 저장)'));
+$('geminiKey').after(rememberLabel);
+const clearButton=[...$('checkGemini').parentElement.querySelectorAll('button')].find(b=>b.textContent.includes('키 지우기'));
+const vaultInfo=make('p','키를 기억하면 다음 접속 시 자동으로 복원됩니다. 공용 PC에서는 선택하지 마세요.','muted');
+rememberLabel.after(vaultInfo);
+const hint=$('geminiKey').parentElement.querySelector('.hint');
+if(hint)hint.textContent='Google 로그인으로 키가 자동 발급되지는 않습니다. 각 사용자 API 사용량과 비용은 본인 Google Cloud 프로젝트에 적용됩니다. 키 기억을 선택하면 현재 브라우저의 암호화 저장소와 지정한 폴더의 암호화 설정 파일을 사용합니다. 동일 브라우저 프로필 및 이 사이트의 코드가 키를 사용할 수 있으므로 운영용 중요 키 또는 공용 PC에는 저장하지 마세요. 기밀 회의 외부 전송은 금지합니다.';
+const keyLabel=document.querySelector('label[for=geminiKey]');if(keyLabel)keyLabel.textContent='② 내 API 키';
+document.querySelector('footer').textContent='다담노트 · DADAM Note Web v0.1.2 테스트 버전';
+const configName=()=> 'DADAM_AI_SETTINGS_'+deviceId+'.json';
+async function writeSettingsFile(){
+ if(!folder||!db||!deviceId)return '브라우저에 저장됨';
+ if(await folder.queryPermission({mode:'readwrite'})!=='granted')return '브라우저에 저장됨 (폴더 접근 권한 재설정 필요)';
+ const data={version:1,device:deviceId,provider:$('provider').value,gemini:vaultRecord,updated:new Date().toISOString()};
+ const handle=await folder.getFileHandle(configName(),{create:true});const w=await handle.createWritable();await w.write(JSON.stringify(data,null,2));await w.close();
+ return '브라우저 및 '+folder.name+'/'+configName()+' 저장 완료';
+}
+async function persistKey(){
+ if(!db)throw new Error('브라우저 저장소 준비 중입니다. 다시 시도하세요.');
+ if(!vaultKey){vaultKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await store('settings','put',vaultKey,'geminiVaultKey')}
+ const iv=crypto.getRandomValues(new Uint8Array(12));const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},vaultKey,new TextEncoder().encode(key()));
+ vaultRecord={iv:b64(iv),ciphertext:b64(ciphertext)};await store('settings','put',vaultRecord,'geminiVaultRecord');
+ try{status('geminiStatus','연결 성공: '+geminiModel+' · '+await writeSettingsFile())}catch(e){status('geminiStatus','연결 성공 · 브라우저 저장 완료 (폴더 설정 파일 쓰기 실패)')}
+}
+async function clearSavedKey(){
+ vaultRecord=null;vaultKey=null;if(db){await store('settings','delete','geminiVaultRecord');await store('settings','delete','geminiVaultKey')}
+ rememberBox.checked=false;let result='저장 키 삭제됨';
+ try{if(db&&deviceId&&folder)result+=' · '+await writeSettingsFile()}catch(e){result+=' · 폴더 파일 갱신 실패(기존 암호문 복호화 키 삭제됨)'}
+ status('geminiStatus',result);
+}
+async function restorePreferences(){
+ deviceId=await store('settings','get','deviceId');if(!deviceId){deviceId=uid().slice(0,12);await store('settings','put',deviceId,'deviceId')}
+ let pref=await store('settings','get','lastProvider');
+ vaultKey=await store('settings','get','geminiVaultKey');vaultRecord=await store('settings','get','geminiVaultRecord');
+ if(folder&&await folder.queryPermission({mode:'read'})==='granted'){try{const f=await (await folder.getFileHandle(configName())).getFile();const cfg=JSON.parse(await f.text());if(cfg.device===deviceId){if(!pref)pref=cfg.provider;if(!vaultRecord&&vaultKey&&cfg.gemini)vaultRecord=cfg.gemini}}catch(e){}}
+ if(['gemini','local','openai','claude'].includes(pref))$('provider').value=pref;
+ if(vaultKey&&vaultRecord){try{const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(vaultRecord.iv)},vaultKey,unb64(vaultRecord.ciphertext));$('geminiKey').value=new TextDecoder().decode(bytes);rememberBox.checked=true;status('geminiStatus','저장된 API 키 자동 복원됨 · 필요 시 연결 확인')}catch(e){status('geminiStatus','저장된 키를 복원할 수 없습니다. 다시 입력하세요.')}}
+}
+$('provider').onchange=async()=>{if(!db)return;try{await store('settings','put',$('provider').value,'lastProvider');await writeSettingsFile()}catch(e){status('jobStatus','최근 처리 방식 저장 실패: '+e.message)}};
+$('geminiKey').oninput=()=>{geminiModel='';status('geminiStatus','')};
+$('checkGemini').onclick=async()=>{const button=$('checkGemini');button.disabled=true;$('geminiKey').disabled=true;rememberBox.disabled=true;if(clearButton)clearButton.disabled=true;try{status('geminiStatus','모델 조회 중…');await discover();if(rememberBox.checked)await persistKey();else if(vaultRecord){await clearSavedKey();status('geminiStatus','연결 성공: '+geminiModel+' · 이번 탭에서만 사용')}}catch(e){status('geminiStatus',e.message+' · 키 또는 이용 권한을 확인하세요.')}finally{button.disabled=false;$('geminiKey').disabled=false;rememberBox.disabled=false;if(clearButton)clearButton.disabled=false}};
+if(clearButton)clearButton.onclick=async()=>{$('geminiKey').value='';geminiModel='';try{await clearSavedKey()}catch(e){status('geminiStatus','저장 키 삭제 실패: '+e.message)}};
+rememberBox.onchange=async()=>{if(!rememberBox.checked&&vaultRecord){try{await clearSavedKey()}catch(e){status('geminiStatus','저장 키 삭제 실패: '+e.message)}}else if(rememberBox.checked){status('geminiStatus','연결 확인 버튼을 눌러 키를 저장하세요.')}};
+
 function endpoint(){const s=$('server').value.trim().replace(/\/$/,'');const u=new URL(s);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['127.0.0.1','localhost'].includes(u.hostname)))throw new Error('HTTPS 또는 로컬 전용 HTTP 주소를 사용하세요.');return s}
 $('checkServer').onclick=async()=>{try{await jsonFetch(endpoint()+'/health');status('serverStatus','연결 성공')}catch(e){status('serverStatus','연결 실패: '+e.message)}};
 async function audioData(blob){if(blob.size>12*1024*1024)throw new Error('웹 테스트 버전은 12MB 이하 음성만 Gemini에 전송합니다. 긴 회의는 추후 연결 서버를 이용하세요.');return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(blob)})}
@@ -56,4 +104,4 @@ const url=endpoint();if(provider==='claude'&&hasAudio)throw new Error('Claude는
 function applySegments(result){if(!Array.isArray(result?.segments)||!result.segments.length)throw new Error('유효한 발언을 반환하지 않았습니다.');const map=new Map(), speakers=[], segments=[];for(const x of result.segments){if(typeof x.text!=='string'||!x.text.trim())continue;const name=String(x.speaker||'미지정').slice(0,80);if(!map.has(name)){const id=uid();map.set(name,id);speakers.push({id,name,role:'other'})}segments.push({id:uid(),speaker:map.get(name),start:Math.max(0,Number(x.start)||0),text:x.text,original:x.text})}if(!segments.length)throw new Error('빈 발언입니다.');if(current.segments.length&&!confirm('현재 스크립트를 AI 새 초안으로 교체할까요? 원본 음성은 유지됩니다.'))return;current.previousDraft={speakers:current.speakers,segments:current.segments};current.speakers=speakers;current.segments=segments;editSave();renderReview();show('review')}
 async function runAI(action,button,statusId){if(saving)return;saving=true;button.disabled=true;status(statusId,'AI 처리 중…');try{const result=await ai(action);if(action==='summary'){if(typeof result!=='string'||!result.trim())throw new Error('유효한 요약이 없습니다.');current.notes=result;$('notes').value=result;await save()}else applySegments(result);status(statusId,'처리 완료. 원본과 대조해 주세요.')}catch(e){status(statusId,e.message)}finally{button.disabled=false;saving=false}}
 $('convert').onclick=()=>runAI('transcribe',$('convert'),'jobStatus');$('recheck').onclick=()=>runAI('recheck',$('recheck'),'summaryStatus');$('summary').onclick=()=>runAI('summary',$('summary'),'summaryStatus');
-(async()=>{try{db=await openDb();folder=await store('settings','get','folder');if(folder)$('folder').value=folder.name;await history()}catch(e){status('recordStatus','브라우저 저장소 오류: '+e.message)}if(!window.showDirectoryPicker)$('chooseFolder').title='지원 브라우저: 데스크톱 Chrome/Edge 등'})()
+(async()=>{try{db=await openDb();folder=await store('settings','get','folder');if(folder)$('folder').value=folder.name;await restorePreferences();await history()}catch(e){status('recordStatus','브라우저 저장소 오류: '+e.message)}if(!window.showDirectoryPicker)$('chooseFolder').title='지원 브라우저: 데스크톱 Chrome/Edge 등'})()
