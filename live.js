@@ -53,13 +53,30 @@ function speakerFor(p,name){
  if(!s){s={id:uid(),name,role:name.startsWith('질의자')?'question':name.startsWith('답변자')?'answer':'other'};p.speakers.push(s)}
  return s;
 }
+// 화자 구분(PC판): 목소리 특징이 비슷한(코사인 0.55 이상) 발언끼리 같은 사람으로 묶는다.
+// 새 사람이 나오면 첫 발언이 질문 같으면 '질의자N', 아니면 '답변자N'으로 이름 붙인다. 이름·역할은 검토 화면에서 고칠 수 있다.
+const SPK_TH=0.55;
+const isQuestion=t=>/[?？]\s*$|(습니까|십니까|나요|까요|는지요|인가요|건가요|겠죠|지요|죠|어요\?|세요\?)[.!\s]*$/.test(String(t).trim());
+function diarize(p,emb,text){
+ const m=p.spkEmb||(p.spkEmb={});let best=null,bs=-1;
+ for(const [id,v] of Object.entries(m)){if(!v||!p.speakers.some(s=>s.id===id))continue;let d=0,n=0;for(let i=0;i<emb.length;i++){d+=v.c[i]*emb[i];n+=v.c[i]*v.c[i]}const sim=d/Math.sqrt(n||1);if(sim>bs){bs=sim;best=id}}
+ if(best&&bs>=SPK_TH){const v=m[best];for(let i=0;i<emb.length;i++)v.c[i]+=emb[i];v.n++;return p.speakers.find(s=>s.id===best).name}
+ const role=isQuestion(text)?'question':'answer', base=role==='question'?'질의자':'답변자';
+ let k=1;while(p.speakers.some(s=>s.name===base+k&&m[s.id]))k++;
+ const sp=speakerFor(p,base+k);m[sp.id]={c:emb.slice(),n:1};return sp.name;
+}
 function addSegments(p,segs,offset,dur){
  let last=p.segments.length?p.segments[p.segments.length-1].start:0;
  for(const x of segs){
   const text=String(x?.text||'').trim();if(!text)continue;
   const n=Number(x.start), e=Number(x.end);
   const start=Math.max(last,offset+(Number.isFinite(n)?Math.min(Math.max(0,n),dur):0));last=start;
-  const seg={id:uid(),speaker:speakerFor(p,x.speaker).id,start:Math.round(start*10)/10,text,original:text};
+  let who=x.speaker;
+  if(x.diar){ // PC판 화자 구분: 목소리 특징이 없는 짧은 말(1초 미만)은 바로 앞 사람의 말로 본다
+   const prev0=p.segments[p.segments.length-1], prevName=prev0&&p.speakers.find(s=>s.id===prev0.speaker)?.name;
+   who=Array.isArray(x.emb)?diarize(p,x.emb,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
+  }
+  const seg={id:uid(),speaker:speakerFor(p,who).id,start:Math.round(start*10)/10,text,original:text};
   if(Number.isFinite(e)&&offset+e>start)seg.end=Math.round(Math.min(offset+dur,offset+e)*10)/10;
   // 같은 화자의 말은 다음 화자가 나올 때까지 한 블록으로 이어 적는다. (화자 구분이 없는 로컬 인식은 2.5초 이상 쉬면 새 블록)
   const prev=p.segments[p.segments.length-1], sp=p.speakers.find(s=>s.id===seg.speaker);
@@ -160,7 +177,7 @@ async function localAsrRaw(audio,statusId,model){
   const pcm=new Int16Array(audio.length);for(let i=0;i<audio.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,audio[i]*32768));
   const r=await fetch('asr?model='+model,{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error('로컬 AI 처리 실패: '+(d.error||r.status));
-  return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text}))};
+  return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text,emb:x.emb||null,diar:true}))};
  }
  if(warming)await warming.catch(()=>{});
  const w=getWorker();
@@ -259,9 +276,27 @@ function pauseMark(p,seg){
  return (p.pauses||[]).filter(x=>x.at>prev&&x.at<=seg.start+.06).map(x=>'────── '+fmt(x.at)+' 이어서 녹음 ('+x.paused+' 멈춤 · '+(x.resumed||'')+' 재시작) ──────').join('\n');
 }
 function addPauseMark(p,seg,row){const m=pauseMark(p,seg);if(m)row.append(make('div',m,'pausemark'))}
+// 실시간 화면의 시간을 누르면 그 지점부터 녹음을 들려준다(녹음 중에도 지금까지 저장된 부분을 재생)
+let liveUrl='';
+async function liveSeek(p,t){
+ let a=$('liveAudio');
+ if(!a){a=make('audio',undefined,'liveaudio');a.id='liveAudio';a.controls=true;$('live').before(a)}
+ let blob=p.blob;
+ if(rec&&rec.state!=='inactive'&&p===recP){ // 녹음 중: 저장된 조각 + 아직 안 쓴 조각으로 임시 원본을 만든다
+  const parts=[...(await chunksOf(p.id))].sort((x,y)=>x.seq-y.seq).map(c=>c.data);
+  if(pendingLen)parts.push(join(pending,pendingLen).buffer);
+  blob=wavBlob(parts,recRate);
+  status('liveStatus','녹음 중에 재생하면 스피커 소리가 다시 녹음될 수 있습니다. 이어폰을 쓰세요.');
+ }
+ if(!blob){status('liveStatus','재생할 녹음 원본이 없습니다.');return}
+ if(liveUrl)URL.revokeObjectURL(liveUrl);liveUrl=URL.createObjectURL(blob);
+ a.src=liveUrl;a.hidden=false;
+ a.addEventListener('loadedmetadata',()=>{a.currentTime=Math.max(0,t-0.5);a.play().catch(()=>{})},{once:true});
+}
 function rowFor(p,seg){
  const sp=p.speakers.find(s=>s.id===seg.speaker), row=make('div',undefined,'liverow');addPauseMark(p,seg,row);
- row.append(make('span',fmt(seg.start),'time'),make('strong',sp?.name||'미지정','speakername '+(sp?.role||'other')),make('span',seg.text,'livetext'));
+ const tm=make('button',fmt(seg.start),'time seek');tm.type='button';tm.title=fmt(seg.start)+'부터 듣기';tm.onclick=()=>liveSeek(p,seg.start);
+ row.append(tm,make('strong',sp?.name||'미지정','speakername '+(sp?.role||'other')),make('span',seg.text,'livetext'));
  return row;
 }
 function renderLive(p){
