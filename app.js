@@ -10,13 +10,33 @@ const fmt=(s,full=false)=>{s=Math.max(0,Math.floor(Number(s)||0));return (full||
 let db, current=null, folder=null, rec, stream, ctx, analyser, raf, timer, startAt=0, elapsed=0, chunks=[], audioUrl='', geminiModel='', saving=false, audioBusy=false;
 const openDb=()=>new Promise((resolve,reject)=>{const r=indexedDB.open('dadam-note-web',2);r.onblocked=()=>reject(new Error('다른 탭의 다담노트를 닫고 새로고침하세요.'));r.onupgradeneeded=e=>{const d=r.result,tx=r.transaction;if(e.oldVersion<1){d.createObjectStore('projects',{keyPath:'id'});d.createObjectStore('settings')}d.createObjectStore('audio');d.createObjectStore('chunks',{autoIncrement:true}).createIndex('pid','pid');tx.objectStore('projects').openCursor().onsuccess=ev=>{const c=ev.target.result;if(!c)return;const p=c.value;if(p.blob){tx.objectStore('audio').put(p.blob,p.id);p.size=p.blob.size;delete p.blob;c.update(p)}c.continue()}};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
 function store(name,method,...args){return new Promise((resolve,reject)=>{const tx=db.transaction(name,['put','delete'].includes(method)?'readwrite':'readonly');const request=tx.objectStore(name)[method](...args);tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
-function show(view){for(const id of ['home','review','settings']){$(id).hidden=id!==view;$('nav-'+id).classList.toggle('active',id===view)}if(view==='review')renderReview()}
+function show(view){for(const id of ['home','review','radio','youtube','webinar','settings']){$(id).hidden=id!==view;$('nav-'+id).classList.toggle('active',id===view)}if(view==='review')renderReview();const lc=$('liveCard');const ms=$(view)?.classList.contains('media')?$(view):null;if(ms)ms.querySelector('.liveSlot').append(lc);else if(view==='home'&&lc.parentElement.classList.contains('liveSlot'))$('home').querySelector('.recbar').after(lc)}
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
 function newProject(blob,name,duration=0){const d=new Date();return {id:uid(),title:$('title').value.trim()||name.replace(/\.[^.]+$/,''),created:d.toISOString(),date:dateCode(d),name,blob,size:blob.size,duration,relativePath:'',speakers:[{id:'s1',name:'질의자1',role:'question'},{id:'s2',name:'답변자1',role:'answer'}],segments:[],notes:''}}
 function fileExtension(type){return type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':type.includes('wav')?'wav':'webm'}
 // 음성 원본은 audio 저장소에 따로 두고, 편집 저장 때는 스크립트만 다시 쓴다.
 async function save(p=current){if(!p||!db)return;const {blob,...rest}=p;await store('projects','put',rest)}
-async function history(){let projects=await store('projects','getAll');projects.sort((a,b)=>b.created.localeCompare(a.created));const node=$('history');node.replaceChildren();if(!projects.length){node.textContent='아직 저장된 회의가 없습니다.';return}for(const p of projects){const row=document.createElement('div');row.className='list-item';const info=document.createElement('div');const name=document.createElement('strong');name.textContent=p.title;const line=document.createElement('small');line.textContent=new Date(p.created).toLocaleString('ko-KR')+' · '+((p.size||0)/1048576).toFixed(1)+' MB';info.append(name,document.createElement('br'),line);const btn=document.createElement('button');btn.className='outline';btn.textContent='열기';btn.onclick=async()=>{if(audioBusy||saving||(rec&&rec.state!=='inactive')){notice('현재 작업 완료 후 열어주세요.');return}p.blob=await store('audio','get',p.id)||new Blob([]);current=p;activate();show('review')};row.append(info,btn);node.append(row)}}
+async function history(){ // 한 줄 목록: 종류 · 제목 · 날짜/길이/크기 · 열기/수정/삭제
+ let projects=await store('projects','getAll');projects.sort((a,b)=>b.created.localeCompare(a.created));const node=$('history');node.replaceChildren();
+ if(!projects.length){node.textContent='아직 저장된 회의가 없습니다.';return}
+ const busy=()=>audioBusy||saving||(rec&&rec.state!=='inactive');
+ const KIND={radio:['라디오','k-radio'],youtube:['유튜브','k-yt'],webinar:['웹세미나','k-web']};
+ for(const p of projects){
+  const row=document.createElement('div');row.className='hrow';
+  const [kl,kc]=KIND[p.mediaKind]||(p.name&&!/_회의_\d+\.wav$/.test(p.name)?['파일','k-file']:['녹음','k-rec']);
+  const tag=make('span',kl,'htag '+kc), name=make('span',p.title,'htitle');name.title=p.title;
+  const d=new Date(p.created), pad=n=>String(n).padStart(2,'0'), meta=make('span',undefined,'hmeta'); // 칸마다 너비를 고정해 세로로 줄을 맞춘다
+  for(const [t,c] of [[pad(d.getMonth()+1)+'.'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes()),'hc-date'],[p.duration?fmt(p.duration):'—','hc-dur'],[p.noAudio?'스크립트만':((p.size||0)/1048576).toFixed(1)+'MB','hc-size'],[p.segments?.length?'발언 '+p.segments.length:'—','hc-seg']])meta.append(make('span',t,c));
+  const open=make('button','열기','hbtn');open.onclick=async()=>{if(busy())return notice('현재 작업 완료 후 열어주세요.');p.blob=await store('audio','get',p.id)||new Blob([]);current=p;activate();show('review')};
+  const edit=make('button','수정','hbtn');edit.onclick=()=>{if(busy())return notice('현재 작업 완료 후 수정해 주세요.');const inp=document.createElement('input');inp.className='hedit';inp.value=p.title;name.replaceWith(inp);inp.focus();inp.select();
+   const done=async ok=>{const t=inp.value.trim();if(ok&&t&&t!==p.title){p.title=t.slice(0,80);const {blob,...rest}=p;await store('projects','put',rest);if(current?.id===p.id){current.title=p.title;$('title').value=p.title}}history()};
+   inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};inp.onblur=()=>done(true)};
+  const del=make('button','삭제','hbtn hdel');del.onclick=async()=>{if(busy())return notice('현재 작업 완료 후 삭제해 주세요.');
+   if(!await ask('「'+p.title+'」 회의 기록과 녹음 원본을 이 앱에서 지울까요? 되돌릴 수 없습니다. (문서\\DADAM NOTE 폴더에 따로 저장된 파일은 지우지 않습니다)','삭제','취소'))return;
+   await store('projects','delete',p.id);await store('audio','delete',p.id).catch(()=>{});if(current?.id===p.id){current=null;$('live').textContent='';liveRendered=0}history()};
+  row.append(tag,name,meta,open,edit,del);node.append(row);
+ }
+}
 function activate(){if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(current.blob);for(const id of ['audio','reviewAudio']){$(id).src=audioUrl;$(id).hidden=false}$('title').value=current.title;updateConvertAction();status('audioInfo',current.name+' · '+(current.blob.size/1048576).toFixed(2)+' MB'+(current.relativePath?' · '+current.relativePath:''));renderReview()}
 async function chooseFolder(){if(!window.showDirectoryPicker){status('recordStatus','이 브라우저는 폴더 직접 저장을 지원하지 않습니다. 원본 다운로드를 사용하세요.');return}try{folder=await showDirectoryPicker({mode:'readwrite'});await store('settings','put',folder,'folder');$('folder').value=folder.name;try{await writeSettingsFile()}catch(e){status('recordStatus','폴더 지정 완료 · 설정 파일 저장 실패')}}catch(e){if(e.name!=='AbortError')status('recordStatus','폴더 접근 실패: '+e.message)}}
 async function writeOriginal(p){if(!folder)return;try{if(await folder.queryPermission({mode:'readwrite'})!=='granted')throw new Error('폴더 권한을 다시 지정해 주세요.');const dir=await folder.getDirectoryHandle(p.date,{create:true});const ext=p.name.includes('.')?p.name.split('.').pop().replace(/[^a-zA-Z0-9]/g,''):'webm';const name=p.date+'_'+p.id+'.'+ext;const handle=await dir.getFileHandle(name,{create:true});const w=await handle.createWritable();await w.write(p.blob);await w.close();p.relativePath=p.date+'/'+name;await save()}catch(e){status('recordStatus','원본은 브라우저에 저장됨. 폴더 복사 실패: '+e.message)}}
@@ -82,7 +102,7 @@ rememberLabel.after(vaultInfo);
 const hint=$('geminiKey').parentElement.querySelector('.hint');
 if(hint)hint.textContent='Google 로그인으로 키가 자동 발급되지는 않습니다. 각 사용자 API 사용량과 비용은 본인 Google Cloud 프로젝트에 적용됩니다. 키 기억을 선택하면 현재 브라우저의 암호화 저장소와 지정한 폴더의 암호화 설정 파일을 사용합니다. 동일 브라우저 프로필 및 이 사이트의 코드가 키를 사용할 수 있으므로 운영용 중요 키 또는 공용 PC에는 저장하지 마세요. 기밀 회의 외부 전송은 금지합니다.';
 const keyLabel=document.querySelector('label[for=geminiKey]');if(keyLabel)keyLabel.textContent='② 내 API 키';
-document.querySelector('footer').textContent='다담노트 · DADAM Note v0.3.4 테스트 버전';
+document.querySelector('footer').textContent='다담노트 · DADAM Note v0.3.5 테스트 버전';
 const configName=()=> 'DADAM_AI_SETTINGS_'+deviceId+'.json';
 async function writeSettingsFile(){
  if(!folder||!db||!deviceId)return '브라우저에 저장됨';
@@ -115,7 +135,7 @@ async function restorePreferences(){
 async function rememberMode(){if(!db)return;try{await store('settings','put',$('provider').value,'lastProvider');await writeSettingsFile()}catch(e){status('jobStatus','최근 처리 방식 저장 실패: '+e.message)}}
 const providerSelect=$('provider');
 for(const op of [...providerSelect.options])if(!['local','gemini'].includes(op.value))op.remove();
-providerSelect.querySelector('[value=local]').textContent='로컬 AI · 브라우저 Whisper (키 불필요)';
+providerSelect.querySelector('[value=local]').textContent='로컬 AI (키 불필요)';
 providerSelect.querySelector('[value=gemini]').textContent='Gemini Flash · 내 API 키';
 providerSelect.value='local';
 const setupButton=[...providerSelect.parentElement.querySelectorAll('button')].find(b=>b.textContent.includes('Gemini API 키 연결'));
@@ -210,8 +230,7 @@ function gateStart(){
  }
 }
 
-// 접속 허용 이메일 (추가할 때는 아래 목록에 쉼표로 이어서 넣는다)
-const DADAM_ALLOW=['tojidi@gmail.com','kjloveh8@gmail.com','kkysky87@gmail.com'];
-// 구글 계정 본인 확인용 OAuth 클라이언트 ID (Google Cloud에서 발급 후 넣으면 실제 구글 로그인으로 확인한다. 비어 있으면 이메일 입력만 확인)
-const DADAM_GOOGLE_CLIENT_ID='';
+// 접속 허용 이메일·구글 클라이언트 ID는 웹판 전용 파일 allow.js에 둔다(PC 설치판에는 넣지 않음)
+const DADAM_ALLOW=window.DADAM_ALLOW_LIST||[];
+const DADAM_GOOGLE_CLIENT_ID=window.DADAM_GOOGLE_ID||'';
 gateStart();
