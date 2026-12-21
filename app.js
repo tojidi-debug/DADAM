@@ -167,3 +167,51 @@ function localWorkerMain(){
  };
 }
 updateConvertAction();$('convert').onclick=()=>runAI('transcribe',$('convert'),'jobStatus');$('recheck').onclick=()=>runAI('recheck',$('recheck'),'summaryStatus');$('summary').onclick=()=>runAI('summary',$('summary'),'summaryStatus');
+
+/* ---------- 접속 확인 (웹판) : 허용된 구글 계정 이메일만 사용 ---------- */
+function gateStart(){
+ if(location.protocol==='app:'){document.body.classList.remove('locked');return} // PC 설치판은 로그인 없이 사용
+ const KEY='dadam-auth-v1', norm=s=>String(s||'').trim().toLowerCase(), allowed=e=>DADAM_ALLOW.map(norm).includes(norm(e));
+ const myIp=()=>fetch('https://api.ipify.org?format=json',{cache:'no-store'}).then(r=>r.json()).then(d=>d.ip||'').catch(()=>'');
+ const unlock=email=>{document.body.classList.remove('locked');document.getElementById('gate')?.remove();addLogout(email)};
+ const save=async email=>{try{localStorage.setItem(KEY,JSON.stringify({email:norm(email),ip:await myIp(),at:Date.now()}))}catch(e){}};
+ let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+ (async()=>{
+  // 자동 로그인: 이 브라우저에서 로그인한 적이 있고, 허용된 이메일이며, 접속 IP가 같을 때
+  if(saved&&allowed(saved.email)){const ip=await myIp();if(!ip||!saved.ip||ip===saved.ip){unlock(saved.email);return}}
+  showGate(saved?.email||'');
+ })();
+ function showGate(prefill){
+  const g=document.createElement('div');g.id='gate';
+  g.innerHTML='<div class="gatebox"><span class="brand-logo gatelogo" role="img" aria-label="다담노트"></span>'+
+   '<h2>로그인</h2><p>허용된 구글(Gmail) 계정으로만 사용할 수 있습니다.</p>'+
+   '<input id="gateEmail" type="email" autocomplete="email" placeholder="ooo@gmail.com">'+
+   '<div id="gateGoogle"></div><button id="gateBtn" class="primary">구글 메일로 로그인</button><p id="gateMsg" class="gatemsg"></p></div>';
+  document.body.appendChild(g);
+  const input=g.querySelector('#gateEmail'), msg=g.querySelector('#gateMsg'), btn=g.querySelector('#gateBtn');input.value=prefill;input.focus();
+  const fail=t=>{msg.textContent=t};
+  const check=()=>{const e=norm(input.value);if(!/^[^@\s]+@gmail\.com$/.test(e)){fail('구글 메일 주소(ooo@gmail.com)를 입력하세요.');return null}if(!allowed(e)){fail('접속이 허용되지 않은 이메일입니다.');return null}return e};
+  if(DADAM_GOOGLE_CLIENT_ID){ // 구글 계정으로 본인 확인(설정된 경우)
+   const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;
+   s.onload=()=>{google.accounts.id.initialize({client_id:DADAM_GOOGLE_CLIENT_ID,auto_select:false,callback:async r=>{
+     let p={};try{p=JSON.parse(decodeURIComponent(escape(atob(r.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))))}catch(e){}
+     const want=check();if(!want)return;
+     if(!p.email_verified||norm(p.email)!==want){fail('입력한 이메일과 구글 로그인 계정이 다릅니다.');return}
+     await save(want);unlock(want)}})};
+   document.head.appendChild(s);
+   btn.onclick=()=>{if(!check())return;msg.textContent='구글 로그인 창에서 계정을 선택하세요.';try{google.accounts.id.prompt()}catch(e){fail('구글 로그인을 불러오지 못했습니다. 잠시 후 다시 시도하세요.')}};
+  }else btn.onclick=async()=>{const e=check();if(!e)return;await save(e);unlock(e)};
+  input.onkeydown=e=>{if(e.key==='Enter')btn.click()};
+ }
+ function addLogout(email){
+  const f=document.querySelector('footer');if(!f||f.querySelector('.logout'))return;
+  const a=document.createElement('a');a.href='#';a.className='logout';a.textContent=' · '+email+' 로그아웃';
+  a.onclick=e=>{e.preventDefault();try{localStorage.removeItem(KEY)}catch(x){}location.reload()};f.appendChild(a);
+ }
+}
+
+// 접속 허용 이메일 (추가할 때는 아래 목록에 쉼표로 이어서 넣는다)
+const DADAM_ALLOW=['tojidi@gmail.com','kjloveh8@gmail.com','kkysky87@gmail.com'];
+// 구글 계정 본인 확인용 OAuth 클라이언트 ID (Google Cloud에서 발급 후 넣으면 실제 구글 로그인으로 확인한다. 비어 있으면 이메일 입력만 확인)
+const DADAM_GOOGLE_CLIENT_ID='';
+gateStart();
