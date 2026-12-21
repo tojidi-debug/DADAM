@@ -1118,3 +1118,18 @@ for(const sec of document.querySelectorAll('section.media')){
  },600);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isBar())leave()});
 })();
+
+/* ---------- 34. 입력 음량 경고: 너무 작거나 찢어지면 바로 알림 ---------- */
+(()=>{
+ const buf=new Float32Array(128);let quiet=0,clip=0,n=0,shown='';
+ setInterval(()=>{
+  if(!(rec&&rec.state==='recording')||!analyser){quiet=clip=n=0;if(shown){shown=''}return}
+  analyser.getFloatTimeDomainData(buf);let pk=0,ss=0,c=0;for(const v of buf){const a=Math.abs(v);if(a>pk)pk=a;ss+=v*v;if(a>.97)c++}
+  n++;if(pk<.02)quiet++;else quiet=Math.max(0,quiet-2);if(c>2)clip++;
+  if(n>=40){ // 약 8초마다 판단
+   let msg='';if(quiet>=36)msg='🔈 소리가 거의 들어오지 않습니다 — 마이크를 말하는 사람 가까이(테이블 가운데) 두세요.';else if(clip>=4)msg='🔊 소리가 너무 커서 찢어집니다 — 마이크를 조금 떨어뜨리거나 관리에서 마이크 음량을 「낮게」로.';
+   if(msg&&msg!==shown){status('recordStatus',msg);const sec=activeMedia();if(sec)mstatus(sec,msg)}
+   shown=msg;quiet=clip=n=0;
+  }
+ },200);
+})();

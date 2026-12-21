@@ -443,9 +443,9 @@ function declick(f){
  for(let i=0;i<n;i++){let s=0;for(let j=i*N;j<(i+1)*N;j++)s+=f[j]*f[j];e[i]=s/N}
  for(let i=0;i<n;i++){
   const base=Math.max(env,1e-7);
-  if(e[i]>base*8){ // 튐
-   let k=i;while(k<n&&k-i<4&&e[k]>base*3)k++;
-   if(k<n&&k-i<4){for(let j=i*N;j<k*N;j++)f[j]*=.12;i=k-1;continue} // 40ms 안에 가라앉음 → 타건음
+  if(e[i]>base*25){ // 아주 짧고 센 튐만(자판 소리) — 말의 첫소리는 건드리지 않게 약하게
+   let k=i;while(k<n&&k-i<2&&e[k]>base*4)k++;
+   if(k<n&&k-i<2){for(let j=i*N;j<k*N;j++)f[j]*=.45;i=k-1;continue} // 20ms 안에 가라앉음 → 타건음
   }
   env+=(e[i]-env)*(e[i]>env?.25:.15);
  }
@@ -502,11 +502,16 @@ $('start').onclick=async()=>{
   if(micStream&&pcStream){src=ctx.createGain();micIn().connect(src);ctx.createMediaStreamSource(pcStream).connect(src)}
   else src=micStream?micIn():ctx.createMediaStreamSource(pcStream);
   declickOn=$('noiseCut').checked&&source==='mic';env=0;
-  if($('noiseCut').checked&&source==='mic'){ // 자판·책상 울림 줄이기: 목소리 대역(약 130~4200Hz)만 남기고, 타건처럼 튀는 소리는 눌러 준다.
-   const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=130;
-   const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=4200;
-   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-28;comp.knee.value=6;comp.ratio.value=8;comp.attack.value=.002;comp.release.value=.12;
-   src.connect(hp);hp.connect(lp);lp.connect(comp);src=comp;
+  if($('noiseCut').checked&&source==='mic'){ // 잡음 줄이기: 웅웅거림(90Hz 아래)과 쉿 소리(7.6kHz 위)만 덜고, 자음 대역은 살린다
+   const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=90;hp.Q.value=.7;
+   const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=7600;
+   src.connect(hp);hp.connect(lp);src=lp;
+  }
+  if(source==='mic'){ // 자동 음량 맞춤: 멀리서 작은 목소리는 키우고 가까운 큰 소리는 눌러 고르게(넓은 회의실 대비), 마지막에 찢어짐 방지
+   const lev=ctx.createDynamicsCompressor();lev.threshold.value=-34;lev.knee.value=12;lev.ratio.value=3;lev.attack.value=.006;lev.release.value=.25;
+   const mk=ctx.createGain();mk.gain.value=1.7;
+   const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.08;
+   src.connect(lev);lev.connect(mk);mk.connect(lim);src=lim;
   }
   analyser=ctx.createAnalyser();analyser.fftSize=128;src.connect(analyser);
   node=new AudioWorkletNode(ctx,'dadam-pcm');node.port.onmessage=e=>onBlock(e.data);
