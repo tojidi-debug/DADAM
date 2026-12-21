@@ -1167,3 +1167,16 @@ for(const sec of document.querySelectorAll('section.media')){
  const _td=teardown;
  teardown=(...a)=>{try{return _td(...a)}finally{const r=X.rn;X.rn=null;if(r){try{r.node.port.postMessage('destroy')}catch{}try{r.ms.getTracks().forEach(t=>t.stop())}catch{}try{r.c.close()}catch{}}}};
 })();
+
+/* ---------- 37. 웹판 전용: 주인 계정으로 로그인했을 때만 DADAM2 바로가기(DA2) ---------- */
+(()=>{
+ if(isApp)return;
+ const add=()=>{
+  let em='';try{em=String(JSON.parse(localStorage.getItem('dadam-auth-v1')||'{}').email||'').trim().toLowerCase()}catch{}
+  const owner=String(window.DADAM_CONTACT||'').trim().toLowerCase();
+  if(!em||!owner||em!==owner||$('da2Link'))return;
+  const a=document.createElement('a');a.id='da2Link';a.className='da2';a.href='https://tojidi-debug.github.io/DADAM2';a.target='_blank';a.rel='noopener';a.textContent='DA2';a.title='DADAM2 열기 (새 탭)';
+  $('nav-admin').after(a);
+ };
+ add();setInterval(add,3000); // 로그인 직후에도 나타나게
+})();
