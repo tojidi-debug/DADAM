@@ -1133,3 +1133,37 @@ for(const sec of document.querySelectorAll('section.media')){
   }
  },200);
 })();
+
+/* ---------- 35. PC판: 녹음 중에는 절전·노트북 덮개 닫기로 멈추지 않게 ---------- */
+(()=>{
+ if(!isApp)return;
+ const power=on=>fetch('power?on='+(on?1:0)).then(r=>r.json()).catch(()=>({}));
+ const _s=$('start').onclick;
+ $('start').onclick=async e=>{const was=rec&&rec.state!=='inactive';await _s(e);
+  if(!was&&rec&&rec.state!=='inactive'){const r=await power(true);if(r.lid)status('recordStatus','녹음 중에는 노트북 덮개를 닫아도 계속 녹음됩니다 (끝나면 원래 설정으로 돌아갑니다 · 덮개를 닫으면 내장 마이크가 막힐 수 있어 외장 마이크 권장).')}};
+ const _t=$('stop').onclick;
+ $('stop').onclick=async e=>{try{await _t(e)}finally{if(!(rec&&rec.state!=='inactive'))power(false)}};
+ addEventListener('beforeunload',()=>{try{navigator.sendBeacon?.('power?on=0')}catch{}});
+})();
+
+/* ---------- 36. 신경망 잡음 제거(RNNoise): 녹음 중 실시간, 48kHz에서 처리한 뒤 기존 흐름(16kHz)으로 넘긴다 ---------- */
+(()=>{
+ const on=()=>lsGet('dadamRn','1')==='1';window.dadamRnOn=on;
+ (()=>{const grid=document.querySelector('.setgrid');if(!grid)return;const cell=make('div',undefined,'setcell');cell.append(make('span','신경망 잡음 제거','sl'));
+  const l=make('label',undefined,'check');const c=document.createElement('input');c.type='checkbox';c.checked=on();c.onchange=()=>lsSet('dadamRn',c.checked?'1':'0');
+  l.title='RNNoise: 에어컨·웅웅거림·주변 소음을 목소리와 구분해 줄입니다 (녹음 중 실시간, 내 기기 안에서 처리)';l.append(c,document.createTextNode(' RNNoise (마이크 녹음)'));cell.append(l);grid.append(cell)})();
+ let wasm=null;
+ const loadWasm=async()=>{if(wasm)return wasm;const simd=WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));
+  wasm=await (await fetch(simd?'rnnoise/rnnoise_simd.wasm':'rnnoise/rnnoise.wasm')).arrayBuffer();return wasm};
+ window.dadamRnnoise=async ms=>{
+  if(!on())return ms;
+  try{
+   const bin=await loadWasm(),c=new AudioContext({sampleRate:48000});await c.audioWorklet.addModule('rnnoise/workletProcessor.js');
+   const node=new AudioWorkletNode(c,'@sapphi-red/web-noise-suppressor/rnnoise',{processorOptions:{maxChannels:1,wasmBinary:bin.slice(0)}});
+   const dst=c.createMediaStreamDestination();c.createMediaStreamSource(ms).connect(node);node.connect(dst);
+   X.rn={c,node,ms};return dst.stream;
+  }catch(e){status('recordStatus','신경망 잡음 제거를 켜지 못해 기본 방식으로 녹음합니다 ('+e.message+')');return ms}
+ };
+ const _td=teardown;
+ teardown=(...a)=>{try{return _td(...a)}finally{const r=X.rn;X.rn=null;if(r){try{r.node.port.postMessage('destroy')}catch{}try{r.ms.getTracks().forEach(t=>t.stop())}catch{}try{r.c.close()}catch{}}}};
+})();

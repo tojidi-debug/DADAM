@@ -493,7 +493,7 @@ $('start').onclick=async()=>{
    if(!pcStream.getAudioTracks().length){pcStream.getTracks().forEach(t=>t.stop());throw new Error('재생 소리가 공유되지 않았습니다. 탭을 고를 때 「탭 오디오도 공유」를 켜 주세요.')}
    tracks.push(...pcStream.getAudioTracks());
   }
-  if(useMic){micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:usePc,noiseSuppression:$('noiseCut').checked,autoGainControl:false}}); /* 자동으로 키우지 않는다(마이크 음량은 낮게/보통 유지) */tracks.push(...micStream.getAudioTracks())}
+  if(useMic){micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:usePc,noiseSuppression:$('noiseCut').checked&&!(window.dadamRnOn&&window.dadamRnOn()),autoGainControl:false}});if(window.dadamRnnoise)micStream=await window.dadamRnnoise(micStream); /* 자동으로 키우지 않는다(마이크 음량은 낮게/보통 유지) */tracks.push(...micStream.getAudioTracks())}
   stream=new MediaStream(tracks);
   ctx=new AudioContext({sampleRate:RATE});recRate=ctx.sampleRate;
   await ctx.audioWorklet.addModule(workletUrl);
