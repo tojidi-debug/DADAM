@@ -233,7 +233,7 @@ function gateStart(){
   }else btn.onclick=async()=>{const e=check();if(!e)return;await save(e);unlock(e)};
   input.onkeydown=e=>{if(e.key==='Enter')btn.click()};
  }
- function addLogout(email){
+ function addLogout(email){return; // 로그아웃 표시는 하지 않는다(허용된 이메일로 한 번 로그인하면 계속 사용)
   const f=document.querySelector('footer');if(!f||f.querySelector('.logout'))return;
   const a=document.createElement('a');a.href='#';a.className='logout';a.textContent=' · '+email+' 로그아웃';
   a.onclick=e=>{e.preventDefault();try{localStorage.removeItem(KEY)}catch(x){}location.reload()};f.appendChild(a);
