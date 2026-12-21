@@ -138,3 +138,5 @@ label.check{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px
 .setupask{border:1px solid #d5e3fb;background:#f5f9ff;border-radius:10px;padding:14px 16px;margin:10px 0}.setupask p{margin:0 0 12px;font-size:14px;line-height:1.6}.setupask .askrow{display:flex;justify-content:flex-end;gap:8px}.setupask button{padding:8px 22px;border-radius:8px;font-weight:600;cursor:pointer}.setupask .askok{background:#1a73e8;color:#fff;border:0}.setupask .askcancel{background:#fff;border:1px solid #cfd6dc;color:#333}
 
 .liverow .time.seek{border:0;background:none;padding:0;font-weight:500;cursor:pointer;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}.liverow .time.seek:hover{color:#ac4c37}.liveaudio{width:100%;height:36px;margin:4px 0 8px}
+
+.livetools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.btn-ai{background:#fbe9e1;color:#ac4c37;border:1px solid #efc6b5}.btn-ai:hover{background:#f6d9cc}.btn-json{background:#e6f3f3;color:#087e83;border:1px solid #bfe0e1}.btn-txt{background:#eceefa;color:#3446a1;border:1px solid #cdd3f0}#fixStatus:empty{display:none}

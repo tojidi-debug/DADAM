@@ -12,7 +12,7 @@
 </div>
 <p id="recordStatus" class="status" role="status"></p>
 </div>
-<div class="card sectionspace" id="liveCard"><div class="transhead"><h2>실시간 스크립트</h2><button class="outline compact" id="openReview">편집 →</button></div>
+<div class="card sectionspace" id="liveCard"><div class="transhead"><h2>실시간 스크립트</h2><div class="livetools"><button class="outline compact" id="openReview">편집 →</button><button class="compact btn-ai" id="fixTypos" title="Gemini로 스크립트의 오타·잘못 알아들은 단어를 고칩니다">오타 수정(AI)</button><button class="compact btn-json" id="saveScriptJson" title="다른 AI에 올리기 좋은 형식">Script저장(json)</button><button class="compact btn-txt" id="saveScriptTxt">Script저장(txt)</button></div></div><p class="status" id="fixStatus" role="status"></p>
 <p id="liveStatus" class="status" role="status">REC를 누르면 인식이 끝난 발언부터 여기에 순서대로 표시됩니다.</p>
 <div id="setupAsk" class="setupask" hidden><p><strong>음성 인식 모델 설치가 필요합니다. 다운로드(설치)하겠습니까?</strong><br>말하는 즉시 스크립트를 표시하는 데 씁니다. 최초 1회, 최대 약 0.8GB이며 내 PC 안에서만 동작합니다.</p><div class="askrow"><button type="button" class="askcancel" id="setupNo">NO</button><button type="button" class="askok" id="setupYes">YES</button></div></div><div id="live" class="live" aria-live="polite"></div><div id="liveInterim" class="liverow interim" hidden><span class="time">지금</span><strong class="speakername other">받아쓰는 중</strong><span class="livetext"></span></div>
 <p id="jobStatus" class="status" role="status"></p><button class="primary" id="convert">스크립트 생성</button></div>

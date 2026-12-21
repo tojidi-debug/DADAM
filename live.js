@@ -153,7 +153,7 @@ async function prepareLocal(){
    if(!await setupAsk('로컬 AI를 쓰려면 '+what+' 설치가 필요합니다. 다운로드(설치)하겠습니까?\n인터넷이 필요하며 몇 분 걸립니다. 설치 후에는 음성이 외부로 전송되지 않고 이 PC 안에서 인식합니다.')){status('liveStatus','설치하지 않았습니다. 로컬 AI 없이 녹음됩니다.');return}
    warming=lockRec('설치 중입니다… 끝날 때까지 기다려 주세요. (몇 분 걸릴 수 있습니다)',async()=>{nativeAsr=await (await fetch('asr/install',{method:'POST'})).json()}).catch(()=>{}).finally(()=>{warming=null});
    await warming;
-   if(!nativeAsr.ready){status('liveStatus','설치 실패: '+(nativeAsr.need==='python'?'Python을 설치하지 못했습니다.':'음성 인식 엔진을 설치하지 못했습니다.')+' 인터넷 연결을 확인한 뒤 앱을 다시 실행하세요.');return}
+   if(!nativeAsr.ready){const why=nativeAsr.need==='model'?'음성 인식 모델을 내려받지 못했습니다. 회사망에서 huggingface.co·github.com 접속이 막혀 있지 않은지 확인하세요.':nativeAsr.need==='python'?'Python을 찾지 못했습니다.':'음성 인식 엔진을 실행하지 못했습니다.';status('liveStatus','설치 실패: '+why+(nativeAsr.detail?'\n(상세: '+nativeAsr.detail+')':'')+'\n앱을 다시 실행해 보세요.');return}
   }
   warming=lockRec('로컬 AI 모델 준비 중… (처음 한 번은 모델을 내려받아 몇 분 걸립니다)',async()=>{
    const r=await fetch('asr/warm?model='+LIVE_LOCAL_MODEL,{method:'POST'}), d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);
@@ -661,3 +661,36 @@ providerSelect.addEventListener('change',()=>{syncHint();prepareLocal()});dialog
  }catch(e){status('recordStatus','브라우저 저장소 오류: '+e.message)}
  if(!window.showDirectoryPicker)$('chooseFolder').title='지원 브라우저: 데스크톱 Chrome/Edge 등';
 })();
+
+/* ---------- 스크립트 오타 수정(AI) · 다른 AI용 저장 ---------- */
+const liveTarget=()=>(rec&&rec.state!=='inactive'&&recP)?recP:current;
+const safeName=t=>String(t||'회의').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,60)||'회의';
+function scriptData(p){ // 다른 AI에 올리기 쉬운 단순 구조(화자 특징값 등 내부 자료는 뺀다)
+ return {title:p.title,created:p.created,speakers:p.speakers.filter(s=>p.segments.some(x=>x.speaker===s.id)).map(s=>({name:s.name,role:s.role})),
+  segments:p.segments.map(s=>({time:fmt(s.start),start:s.start,speaker:p.speakers.find(x=>x.id===s.speaker)?.name||'미지정',text:s.text}))};
+}
+function scriptText(p){return p.title+'\n\n'+p.segments.map(s=>fmt(s.start)+' '+(p.speakers.find(x=>x.id===s.speaker)?.name||'미지정')+': '+s.text).join('\n\n')+'\n'}
+$('saveScriptJson').onclick=()=>{const p=liveTarget();if(!p?.segments?.length)return status('fixStatus','저장할 스크립트가 없습니다.');download(new Blob([JSON.stringify(scriptData(p),null,2)],{type:'application/json'}),safeName(p.title)+'_script.json')};
+$('saveScriptTxt').onclick=()=>{const p=liveTarget();if(!p?.segments?.length)return status('fixStatus','저장할 스크립트가 없습니다.');download(new Blob(['\ufeff'+scriptText(p)],{type:'text/plain;charset=utf-8'}),safeName(p.title)+'_script.txt')};
+$('fixTypos').onclick=async()=>{
+ const p=liveTarget(), b=$('fixTypos');
+ if(!p?.segments?.length)return status('fixStatus','고칠 스크립트가 없습니다.');
+ if(rec&&rec.state!=='inactive')return status('fixStatus','녹음을 마친 뒤 실행하세요. (녹음 중에는 스크립트가 계속 바뀝니다)');
+ try{
+  await geminiReady('스크립트 글자(음성 아님)를 Google Gemini로 보내 오타를 고칩니다. 기밀 자료라면 보내기 전에 확인하세요. 계속할까요?','보내기','취소');
+  b.disabled=true;let fixed=0;
+  const list=p.segments.filter(s=>s.text.trim()&&!/^\[.*구간 변환 실패/.test(s.text));
+  for(let i=0;i<list.length;i+=40){
+   const part=list.slice(i,i+40);status('fixStatus','오타 수정 중… '+Math.min(i+40,list.length)+'/'+list.length);
+   const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n'
+    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.\n'
+    +'바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
+   const out=JSON.parse(await geminiCall([{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}}},required:['fixes']},temperature:0}));
+   for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id);const t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20){s.text=t;fixed++}}
+  }
+  await save(p).catch(()=>{});
+  const box=$('live');box.textContent='';liveRendered=0;renderLive(p);if(current===p)renderReview();
+  status('fixStatus',fixed?'오타 수정 완료: '+fixed+'개 발언을 고쳤습니다. 원래 문장은 검토 화면에서 확인할 수 있습니다.':'고칠 오타를 찾지 못했습니다.');
+ }catch(e){status('fixStatus','오타 수정 실패: '+e.message)}
+ finally{b.disabled=false}
+};
