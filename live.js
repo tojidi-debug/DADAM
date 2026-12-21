@@ -1,18 +1,31 @@
 'use strict';
-// 다담노트 v0.3 — PCM(WAV) 녹음, 녹음 중 원본 보호·복구, 구간별 실시간/전체 전사, 스크립트 검토 화면.
+// 다담노트 v0.3.2 — PCM(WAV) 녹음, 녹음 중 원본 보호·복구, 구간별 실시간/전체 전사, 스크립트 검토 화면.
 // app.js 뒤에 로드되며 app.js의 전역(db, current, rec, folder …)을 함께 쓴다.
 
 const RATE=16000;      // 녹음·전사 표준 샘플레이트 (16kHz 모노 16bit ≈ 115MB/시간)
 const FLUSH_SEC=5;     // 이 간격으로 녹음 조각을 브라우저 저장소에 기록 → 비정상 종료 시 손실 최대 5초
-const LIVE_MIN=10, LIVE_MAX=18; // 실시간 전사 구간 길이(초): 10초 이후 말이 끊기는 지점에서, 늦어도 18초에 자름
+// 웹에서는 짧은 구간부터 표시하고, 스트리밍 엔진이 있는 PC에서는 기존 정밀 구간을 유지한다.
+function liveLimits(provider,native,streaming,backlog){
+ if(native)return [10,18];
+ if(provider==='gemini')return backlog>2?[8,14]:streaming?[6,10]:[4,7];
+ return backlog>2?[6,10]:[3,6];
+}
 const FULL_SEC=240;    // 전체 전사 구간 길이(초). WAV 7.7MB → Gemini 인라인 요청 한도(20MB) 이내
 
-let recP=null, recRate=RATE, node=null, wake=null, unlock=null;
+let recP=null, recRate=RATE, node=null, wake=null, unlock=null, blockAck=null, changingRec=false;
 let pending=[], pendingLen=0, seq=0, failed=[], lastWrite=Promise.resolve(), total=0;
 let liveOn=false, liveStarted=false, liveProvider='local', liveBuf=[], liveLen=0, liveStart=0, liveDoneSec=0, liveFail=0, liveRendered=0, draining=Promise.resolve();
 
 /* ---------- PCM / WAV ---------- */
-const workletUrl=URL.createObjectURL(new Blob([`registerProcessor('dadam-pcm',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(4096);this.n=0}process(i){const c=i[0]&&i[0][0];if(c)for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===4096){this.port.postMessage(this.b.slice());this.n=0}}return true}})`],{type:'text/javascript'}));
+const workletUrl=URL.createObjectURL(new Blob([`registerProcessor('dadam-pcm',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(4096);this.n=0;this.hold=false;this.port.onmessage=e=>{if(e.data==='flush'){this.hold=true;if(this.n){this.port.postMessage(this.b.slice(0,this.n));this.n=0}this.port.postMessage('flushed')}else if(e.data==='resume')this.hold=false}}process(i){if(this.hold)return true;const c=i[0]&&i[0][0];if(c)for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===4096){this.port.postMessage(this.b.slice());this.n=0}}return true}})`],{type:'text/javascript'}));
+// PAUSE/STOP 직전 워크릿의 마지막 부분 버퍼까지 수신한다.
+function drainBlock(){
+ if(!node)return Promise.resolve();
+ return new Promise(resolve=>{
+  const finish=()=>{clearTimeout(timeout);blockAck=null;resolve()};
+  const timeout=setTimeout(finish,400);blockAck=finish;node.port.postMessage('flush');
+ });
+}
 function toInt16(f){const o=new Int16Array(f.length);for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]));o[i]=v<0?v*32768:v*32767}return o}
 function join(parts,len){const o=new Int16Array(len);let at=0;for(const p of parts){o.set(p,at);at+=p.length}return o}
 function rms(p,from=0,to=p.length){let s=0,n=0;for(let i=from;i<to;i+=4){s+=p[i]*p[i];n++}return n?Math.sqrt(s/n):0}
@@ -47,11 +60,18 @@ async function recoverRecordings(){
 }
 
 /* ---------- 화자 · 발언 ---------- */
+const cleanSpeaker=name=>String(name||'발언자').trim().slice(0,40)||'발언자';
 function speakerFor(p,name){
- name=String(name||'발언자').trim().slice(0,40)||'발언자';
- let s=p.speakers.find(x=>x.name===name);
- if(!s){s={id:uid(),name,role:name.startsWith('질의자')?'question':name.startsWith('답변자')?'answer':'other'};p.speakers.push(s)}
+ name=cleanSpeaker(name);
+ // AI 내부 화자 표기와 사람이 수정한 화면 이름을 분리한다.
+ let s=p.speakers.find(x=>x.aiLabels?.includes(name))||p.speakers.find(x=>!x.aiLabels?.length&&x.name===name);
+ if(!s){s={id:uid(),name,role:name.startsWith('질의자')?'question':name.startsWith('답변자')?'answer':'other',aiLabels:[name]};p.speakers.push(s)}
+ else if(!s.aiLabels?.length)s.aiLabels=[name];
  return s;
+}
+function renameSpeaker(sp,name,role){
+ if(!sp.aiLabels?.length)sp.aiLabels=[sp.name];
+ sp.name=name.trim()||sp.name;sp.role=role;
 }
 function addSegments(p,segs,offset,dur){
  let last=p.segments.length?p.segments[p.segments.length-1].start:0;
@@ -83,11 +103,11 @@ async function geminiCall(parts,generationConfig){
 }
 const SCHEMA={type:'object',properties:{segments:{type:'array',items:{type:'object',properties:{speaker:{type:'string'},start:{type:'number'},end:{type:'number'},text:{type:'string'}},required:['speaker','start','text']}}},required:['segments']};
 async function geminiChunk(wav,p){
- const known=p.speakers.map(s=>s.name).filter(n=>n!=='확인필요').join(', ');
- const tail=p.segments.slice(-3).map(s=>(p.speakers.find(x=>x.id===s.speaker)?.name||'')+': '+s.text.slice(-80)).join('\n');
+ const known=p.speakers.filter(s=>s.name!=='확인필요').flatMap(s=>s.aiLabels||[s.name]).join(', ');
+ const tail=p.segments.slice(-3).map(s=>(p.speakers.find(x=>x.id===s.speaker)?.aiLabels?.[0]||p.speakers.find(x=>x.id===s.speaker)?.name||'')+': '+s.text.slice(-80)).join('\n');
  const text='한국어 회의 녹음의 한 구간입니다. 들리는 발언을 빠짐없이 그대로 전사하세요. 요약·의역 금지, 숫자·금액·날짜·고유명사는 들린 대로 정확히 적으세요.\n'
   +'목소리로 화자를 구분하고, 발언마다 시작·종료 시각(이 구간 시작 기준 초)을 start, end에 적으세요.\n'
-  +'화자 표기는 간단히: 주로 질문하는 사람은 "질의자1", "질의자2"…, 답변하는 사람은 "답변자1", "답변자2"…, 구분이 안 되면 "발언자1"…. 실명·직책·소속은 추측해 적지 마세요.\n'
+  +'화자 표기는 간단히: 주로 질문하는 사람은 "질의자1", "질의자2"…, 답변하는 사람은 "답변자1", "답변자2"…, 구분이 안 되면 "발언자1"…. 실명·직책·소속은 추측해 적지 마세요. 화자 변경 근거가 불확실하면 새로운 사람으로 단정하지 마세요. 짧은 대답, 말 끊김, 반복 발언도 생략하지 마세요. 숫자나 전문용어가 불확실하면 [불명확]으로 표시하고 임의 수정하지 마세요.\n'
   +'들리지 않는 내용을 만들어내지 말고, 발언이 없으면 segments를 빈 배열로 반환하세요.'
   +(known?'\n지금까지 사용한 화자 표기: '+known+' (같은 사람이면 같은 표기를 유지)':'')
   +(tail?'\n직전 발언(맥락 참고용, 다시 적지 말 것):\n'+tail:'')
@@ -173,8 +193,8 @@ async function toF32(pcm,rate){
 }
 // 로컬 Whisper는 소음·음악 구간에서 같은 문장을 반복하거나 [괄호 설명]만 내놓는 일이 있어 걸러낸다.
 function cleanLocal(segs){
- const out=[];let prev='';
- for(const x of segs){const t=String(x.text||'').replace(/(^|\s)-(?=\S)/g,'$1').trim();if(!t||t===prev||/^[\[(（]/.test(t)||/(.{3,}?)(?:\W{0,4}\1){2,}/.test(t))continue;prev=t;out.push({...x,text:t})}
+ const out=[];
+ for(const x of segs){const t=String(x.text||'').trim();if(!t||/^(?:\[|\(|（)\s*(?:음악|박수|무음|music|applause|silence)\s*(?:\]|\)|）)$/i.test(t))continue;out.push({...x,text:t})}
  return out;
 }
 // 녹음 중 구간 인식에 쓸 로컬 모델: CPU 코어가 적은 PC는 실시간을 따라가도록 가벼운 모델(base), 그 외는 small.
@@ -256,7 +276,11 @@ function pauseMark(p,seg){
 function addPauseMark(p,seg,row){const m=pauseMark(p,seg);if(m)row.append(make('div',m,'pausemark'))}
 function rowFor(p,seg){
  const sp=p.speakers.find(s=>s.id===seg.speaker), row=make('div',undefined,'liverow');addPauseMark(p,seg,row);
- row.append(make('span',fmt(seg.start),'time'),make('strong',sp?.name||'미지정','speakername '+(sp?.role||'other')),make('span',seg.text,'livetext'));
+ const speaker=make('button',sp?.name||'미지정','speakername '+(sp?.role||'other'));
+ speaker.type='button';speaker.title='클릭하여 화자 이름·구분 수정';speaker.setAttribute('aria-label',(sp?.name||'미지정')+' 화자 수정');
+ speaker.style.cssText='background:transparent;border:0;border-radius:4px;padding:0;text-align:left;white-space:normal;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px';
+ speaker.onclick=()=>editSpeaker(seg,p);
+ row.append(make('span',fmt(seg.start),'time'),speaker,make('span',seg.text,'livetext'));
  return row;
 }
 function renderLive(p){
@@ -265,7 +289,7 @@ function renderLive(p){
  for(;liveRendered<p.segments.length;liveRendered++)box.append(rowFor(p,p.segments[liveRendered]));
  if(stick)box.scrollTop=box.scrollHeight;
 }
-const liveInfo=msg=>status('liveStatus','실시간 초안 · 변환 완료 '+fmt(liveDoneSec)+' / 녹음 '+fmt(total/recRate)+(msg?' · '+msg:''));
+const liveInfo=msg=>status('liveStatus','실시간 초안 · 처리 '+fmt(liveDoneSec)+' / 녹음 '+fmt(total/recRate)+(pendingJobs.length>1?' · 대기 '+pendingJobs.length+'구간':'')+(msg?' · '+msg:''));
 // 즉시 받아쓰기: 아직 확정되지 않은 구간을 로컬 모델로 계속 다시 인식해 회색 줄로 먼저 보여준다 (화자 구분 없음, 외부 전송 없음).
 // Gemini 실시간 받아쓰기(Live Transcribe): 녹음 중인 소리를 바로 흘려보내 말하는 즉시 글자를 받는다.
 // 화자 구분은 없으므로 회색 줄로 먼저 보여주고, 뒤따라오는 구간 전사(화자 구분)가 확정 문장으로 바꾼다. 한 연결은 10분까지라 9분마다 새로 연결한다.
@@ -315,11 +339,11 @@ async function nsSend(){
  finally{nsBusy=false;if(nsQueueLen>=RATE*0.3)nsSend()}
 }
 function showInterim(){
- const el=$('liveInterim'), t=[...pendingJobs.map(j=>j.interim),interimText,...nsFinals,nsPartial,...wsFinals.map(x=>x.text),wsInterim].filter(Boolean).join(' ');
+ const el=$('liveInterim');el.querySelector('.speakername').textContent='임시 전사 (화자 확인 중)';const t=[...pendingJobs.map(j=>j.interim),interimText,...nsFinals,nsPartial,...wsFinals.map(x=>x.text),wsInterim].filter(Boolean).join(' ');
  el.hidden=!t;el.querySelector('.livetext').textContent=t;if(t){const box=$('live');box.scrollTop=box.scrollHeight}
 }
 async function interimPass(){
- if(nsActive()||interimBusy||!whisperReady||interimSlow>=2||liveLen<recRate*2||liveLen-interimAt<recRate*1.5)return;
+ if(liveProvider==='local'||wsReady||nsActive()||interimBusy||!whisperReady||interimSlow>=2||liveLen<recRate*2||liveLen-interimAt<recRate*1.5)return;
  interimBusy=true;interimAt=liveLen;const gen=interimGen, pcm=join(liveBuf,liveLen), t0=performance.now();
  try{
   if(rms(pcm)>=20){
@@ -331,16 +355,23 @@ async function interimPass(){
  finally{interimBusy=false}
 }
 function cutLive(){
+ if(!liveLen)return;
  const job={pcm:join(liveBuf,liveLen),offset:liveStart/recRate,p:recP,interim:[interimText,...nsFinals,nsPartial].filter(Boolean).join(' ')};nsFinals=[];nsPartial='';nsReset=true;liveStart+=liveLen;liveBuf=[];liveLen=0;
  pendingJobs.push(job);interimText='';interimGen++;interimAt=0;
  draining=draining.then(async()=>{
   const dur=job.pcm.length/recRate;let note='';
   if(liveFail<3){
    liveInfo('구간 인식 중…');
-   try{const before=job.p.segments.length;addSegments(job.p,(await transcribePcm(job.pcm,recRate,liveProvider,job.p,'liveStatus',LIVE_LOCAL_MODEL)).segments,job.offset,dur);liveFail=0;note=job.p.segments.length>before?'':'방금 구간에서 인식된 발언 없음 (입력 음량 '+Math.round(rms(job.pcm))+')'}
+   try{
+    let result;
+    const model=liveProvider==='local'&&!nativeAsr?'base':LIVE_LOCAL_MODEL;
+    try{result=await transcribePcm(job.pcm,recRate,liveProvider,job.p,'liveStatus',model)}
+    catch(e){if(liveProvider!=='gemini'||!/API 응답 오류 (?:429|5\d\d)|Failed to fetch|JSON/.test(e.message))throw e;await new Promise(r=>setTimeout(r,1000));result=await transcribePcm(job.pcm,recRate,liveProvider,job.p,'liveStatus',model)}
+    addSegments(job.p,result.segments,job.offset,dur);liveFail=0;note=result.segments.length?'':'방금 구간에서 인식된 발언 없음 (입력 음량 '+Math.round(rms(job.pcm))+')';
+   }
    catch(e){gapNote(job.p,job.offset,job.offset+dur,e.message);if(++liveFail>=3)liveOn=false}
    await save(job.p).catch(()=>{});renderLive(job.p);updateConvertAction();
-  }
+  }else{gapNote(job.p,job.offset,job.offset+dur,'연속 오류로 미처리');await save(job.p).catch(()=>{});renderLive(job.p)}
   liveDoneSec=job.offset+dur;pendingJobs=pendingJobs.filter(j=>j!==job);wsFinals=wsFinals.filter(x=>x.at-1.5>liveDoneSec);showInterim();
   liveInfo(liveFail>=3?'연속 오류로 실시간 전사를 중단했습니다. 녹음은 계속됩니다.':note);
  });
@@ -368,7 +399,7 @@ function onBlock(f){
  if(pendingLen>=recRate*FLUSH_SEC)flush();
  if(!liveOn)return;
  streamSend(pcm);if(nsActive())nsPush(pcm);liveBuf.push(pcm);liveLen+=pcm.length;
- const sec=liveLen/recRate;if(sec>=LIVE_MAX||(sec>=LIVE_MIN&&rms(pcm)<400))cutLive();else interimPass();
+ const sec=liveLen/recRate,[min,max]=liveLimits(liveProvider,nsActive(),wsReady,pendingJobs.length);if(sec>=max||(sec>=min&&rms(pcm)<400))cutLive();else interimPass();
 }
 
 /* ---------- REC / PAUSE / STOP ---------- */
@@ -390,7 +421,7 @@ $('start').onclick=async()=>{
   try{
    if(liveProvider==='gemini'){
     if(!$('geminiKey').value.trim())throw new Error('Gemini 키 없음');
-    await geminiReady('녹음하는 동안 약 10~20초 단위로 음성을 Google Gemini에 전송해 실시간 초안을 만듭니다. API 비용이 발생할 수 있으며, 기밀 회의는 전송하지 마세요.','실시간 전사 사용','녹음만 진행');
+    await geminiReady('녹음하는 동안 실시간 스트리밍과 짧은 구간 전사로 음성을 Google Gemini에 전송해 초안을 만듭니다. API 비용이 발생할 수 있으며, 기밀 회의는 전송하지 마세요.','실시간 전사 사용','녹음만 진행');
    }else await localReady(' 로컬 AI는 화자 구분이 없고 정확도·속도가 낮습니다. 화자 구분과 실시간 표시가 필요하면 ⚙ 설정에서 Gemini Flash를 선택하세요.');
    liveOn=true;
   }catch(e){liveNote='실시간 전사 없이 녹음만 진행합니다 ('+e.message+').'}
@@ -405,14 +436,14 @@ $('start').onclick=async()=>{
    src.connect(hp);hp.connect(lp);lp.connect(comp);src=comp;
   }
   analyser=ctx.createAnalyser();analyser.fftSize=128;src.connect(analyser);
-  node=new AudioWorkletNode(ctx,'dadam-pcm');node.port.onmessage=e=>onBlock(e.data);
+  node=new AudioWorkletNode(ctx,'dadam-pcm');node.port.onmessage=e=>{if(e.data==='flushed')blockAck?.();else if(e.data instanceof Float32Array)onBlock(e.data)};
   src.connect(node);node.connect(ctx.destination); // 출력은 무음. 연결해야 브라우저가 처리 노드를 계속 구동한다.
   current=newProject(new Blob([],{type:'audio/wav'}),dateCode(new Date())+'_회의_'+Date.now()+'.wav',0);
   current.recording=true;current.rate=recRate;await save();recP=current;
   pending=[];pendingLen=0;seq=0;failed=[];lastWrite=Promise.resolve();total=0;
   liveStarted=liveOn;liveBuf=[];liveLen=0;liveStart=0;liveDoneSec=0;liveFail=0;liveRendered=0;draining=Promise.resolve();interimAt=0;interimGen++;interimSlow=0;interimText='';pendingJobs=[];streamClose();nsStart();if(liveOn&&liveProvider==='gemini'&&recRate===RATE)streamOpen();showInterim();
   $('live').replaceChildren();$('liveCard').hidden=false;
-  status('liveStatus',liveOn?'실시간 초안 · 첫 구간(10~20초)을 기다리는 중…':liveNote);
+  status('liveStatus',liveOn?'실시간 초안 · 첫 음성 인식 중… · 표시된 화자 이름을 클릭하면 수정할 수 있습니다.':liveNote);
   navigator.locks?.request('dadam-rec',()=>new Promise(r=>unlock=r));
   navigator.wakeLock?.request('screen').then(w=>wake=w).catch(()=>{});
   elapsed=0;startAt=performance.now();rec={state:'recording'};
@@ -425,19 +456,23 @@ $('start').onclick=async()=>{
   teardown();status('recordStatus','녹음 시작 실패: '+e.message);showMicHelp(e);audioBusy=false;buttons(false);
  }
 };
-$('pause').onclick=()=>{
- if(rec.state==='recording'){elapsed+=(performance.now()-startAt)/1000;rec.state='paused';(recP.pauses??=[]).push({at:total/recRate,paused:hm()});if(liveOn&&liveLen>recRate)cutLive();save(recP).catch(()=>{});$('pause').textContent='▶ 계속(RESUME)';$('pause').title='녹음 재개';status('recordLabel','일시정지')}
- else if(rec.state==='paused'){startAt=performance.now();rec.state='recording';const ps=recP.pauses?.at(-1);if(ps&&!ps.resumed)ps.resumed=hm();liveInfo('── '+fmt(total/recRate)+' 지점부터 이어서 녹음 ('+ps?.paused+' 멈춤 · '+ps?.resumed+' 재시작) ──');$('pause').textContent='Ⅱ 멈춤(PAUSE)';$('pause').title='일시정지';status('recordLabel','녹음 중')}
+$('pause').onclick=async()=>{
+ if(changingRec)return;changingRec=true;
+ try{
+ if(rec.state==='recording'){await drainBlock();elapsed+=(performance.now()-startAt)/1000;rec.state='paused';(recP.pauses??=[]).push({at:total/recRate,paused:hm()});if(liveOn&&liveLen)cutLive();save(recP).catch(()=>{});$('pause').textContent='▶ 계속(RESUME)';$('pause').title='녹음 재개';status('recordLabel','일시정지')}
+ else if(rec.state==='paused'){startAt=performance.now();rec.state='recording';node?.port.postMessage('resume');const ps=recP.pauses?.at(-1);if(ps&&!ps.resumed)ps.resumed=hm();liveInfo('── '+fmt(total/recRate)+' 지점부터 이어서 녹음 ('+ps?.paused+' 멈춤 · '+ps?.resumed+' 재시작) ──');$('pause').textContent='Ⅱ 멈춤(PAUSE)';$('pause').title='일시정지';status('recordLabel','녹음 중')}
  updateClock();
+ }finally{changingRec=false}
 };
 $('stop').onclick=async()=>{
- if(rec.state==='recording')elapsed+=(performance.now()-startAt)/1000;
+ if(changingRec)return;changingRec=true;$('pause').disabled=true;$('stop').disabled=true;
+ if(rec.state==='recording'){await drainBlock();elapsed+=(performance.now()-startAt)/1000}
  const p=recP;rec.state='saving';audioBusy=true;$('pause').disabled=true;$('stop').disabled=true;updateClock();teardown();
  status('recordLabel','저장 중');
  let blob=null;
  try{
   // 1) 원본 먼저 안전 저장
-  if(liveOn&&liveLen>recRate)cutLive();
+  if(liveOn&&liveLen)cutLive();
   await flush();
   const parts=[...(await chunksOf(p.id)),...failed].sort((a,b)=>a.seq-b.seq).map(c=>c.data);
   if(!parts.length)throw new Error('녹음된 음성이 없습니다.');
@@ -451,15 +486,15 @@ $('stop').onclick=async()=>{
   status('recordStatus',p.relativePath?'원본 저장 완료: '+p.relativePath:'브라우저 원본 저장 완료. 필요시 다운로드하세요.');
   // 2) 스크립트
   if(liveStarted){
-   liveInfo('남은 구간 처리 중…');await draining;interimGen++;interimText='';pendingJobs=[];streamClose();nsStart();showInterim();await save(p);writeScript(p);
-   if(p.segments.length){status('jobStatus','실시간 초안 완료. 원본과 대조해 주세요. 더 정밀한 결과는 「원본 기반 AI 재검토」를 실행하세요.');if(current===p)show('review')}
+   liveInfo('남은 구간 처리 중…');await draining;if(liveDoneSec<total/recRate-0.01){gapNote(p,liveDoneSec,total/recRate,'실시간 전사 미처리');renderLive(p)}interimGen++;interimText='';pendingJobs=[];streamClose();nsStart();showInterim();await save(p);writeScript(p);
+   if(p.segments.length){status('jobStatus',p.speakers.some(s=>s.aiLabels?.includes('확인필요')||s.name==='확인필요')?'실시간 초안에 미처리 구간이 있습니다. 원본 기반 AI 재검토로 보완하세요.':'실시간 초안 완료. 원본과 대조해 주세요. 더 정밀한 결과는 「원본 기반 AI 재검토」를 실행하세요.');if(current===p)show('review')}
    else status('jobStatus','인식된 발언이 없습니다. 「스크립트 생성 재시도」를 눌러 다시 변환할 수 있습니다.');
   }else{audioBusy=false;await runAI('transcribe',$('convert'),'jobStatus')}
  }catch(e){
   status('recordStatus','저장 실패: '+e.message+(blob?' · 원본을 파일로 내려받습니다.':''));
   if(blob)download(blob,'녹음_복구.wav');
  }finally{
-  rec.state='inactive';audioBusy=false;buttons(false);lockInputs(false);$('pause').textContent='Ⅱ 멈춤(PAUSE)';unlock?.();unlock=null;
+  rec.state='inactive';audioBusy=false;changingRec=false;buttons(false);lockInputs(false);$('pause').textContent='Ⅱ 멈춤(PAUSE)';unlock?.();unlock=null;
  }
 };
 $('file').onchange=async e=>{
@@ -505,7 +540,7 @@ $('scriptFile').onchange=async e=>{
    id:typeof d.id==='string'&&d.id?d.id:uid(),title:String(d.title||f.name.replace(/(\.dadam)?\.json$/i,'')),created:typeof d.created==='string'?d.created:new Date().toISOString(),
    date:typeof d.date==='string'?d.date:dateCode(new Date()),name:String(d.name||''),duration:Number(d.duration)||0,relativePath:typeof d.relativePath==='string'?d.relativePath:'',notes:String(d.notes||''),
    pauses:(Array.isArray(d.pauses)?d.pauses:[]).filter(x=>x&&Number(x.at)>=0).map(x=>({at:Number(x.at),paused:String(x.paused||'').slice(0,8),resumed:String(x.resumed||'').slice(0,8)})),
-   speakers:d.speakers.filter(s=>s&&s.id).map(s=>({id:String(s.id),name:String(s.name||'발언자').slice(0,40),role:['question','answer','other'].includes(s.role)?s.role:'other'})),
+   speakers:d.speakers.filter(s=>s&&s.id).map(s=>({id:String(s.id),name:String(s.name||'발언자').slice(0,40),role:['question','answer','other'].includes(s.role)?s.role:'other',...(Array.isArray(s.aiLabels)?{aiLabels:s.aiLabels.map(cleanSpeaker).slice(0,20)}:{})})),
    segments:d.segments.filter(s=>s&&typeof s.text==='string').map(s=>({id:String(s.id||uid()),speaker:String(s.speaker),start:Math.max(0,Number(s.start)||0),...(Number(s.end)>0?{end:Number(s.end)}:{}),text:s.text,original:typeof s.original==='string'?s.original:s.text}))
   };
   if(await store('projects','get',p.id)&&!await ask('같은 회의가 이미 이 PC에 있습니다. 불러온 파일 내용으로 바꿀까요?','바꾸기'))return;
@@ -537,23 +572,25 @@ $('reviewAudio').addEventListener('timeupdate',()=>{
  rows.forEach((r,i)=>{const on=i===at;if(on&&!r.classList.contains('active')&&!a.paused&&document.activeElement?.tagName!=='TEXTAREA')r.scrollIntoView({block:'nearest',behavior:'smooth'});r.classList.toggle('active',on)});
 });
 // 화자 이름을 누르면 뜨는 창: 이름·구분 변경(같은 화자의 모든 발언에 반영) 또는 이 발언만 다른 화자로.
-function editSpeaker(seg){
- const sp=current.speakers.find(s=>s.id===seg.speaker), count=current.segments.filter(x=>x.speaker===seg.speaker).length;
+function editSpeaker(seg,p=current){
+ const sp=p.speakers.find(s=>s.id===seg.speaker), count=p.segments.filter(x=>x.speaker===seg.speaker).length;
  const d=make('dialog',undefined,'ask'), field=(label,el)=>{const l=make('label',label);l.append(el);return l};
  const name=make('input');name.value=sp?.name||'';
  const role=make('select');for(const [v,t] of [['question','질의자 (청록)'],['answer','답변자 (남색)'],['other','기타']]){const o=make('option',t);o.value=v;role.append(o)}role.value=sp?.role||'other';
- const move=make('select');for(const [v,t] of [['','바꾸지 않음'],...current.speakers.filter(x=>x!==sp).map(x=>[x.id,x.name]),['+','＋ 새 화자']]){const o=make('option',t);o.value=v;move.append(o)}
+ const move=make('select');for(const [v,t] of [['','바꾸지 않음'],...p.speakers.filter(x=>x!==sp).map(x=>[x.id,x.name]),['+','＋ 새 화자']]){const o=make('option',t);o.value=v;move.append(o)}
  const row=make('div',undefined,'askrow'), cancel=make('button','취소','askcancel'), ok=make('button','저장','askok');
  const close=()=>{d.close();d.remove()};cancel.onclick=close;d.addEventListener('cancel',e=>{e.preventDefault();close()});
  ok.onclick=()=>{
-  if(move.value==='+'){const s={id:uid(),name:'발언자'+(current.speakers.length+1),role:'other'};current.speakers.push(s);seg.speaker=s.id}
+  if(move.value==='+'){const s={id:uid(),name:name.value.trim()&&name.value.trim()!==sp?.name?name.value.trim():'발언자'+(p.speakers.length+1),role:role.value};p.speakers.push(s);seg.speaker=s.id}
   else if(move.value)seg.speaker=move.value;
-  else if(sp){sp.name=name.value.trim()||sp.name;sp.role=role.value}
-  current.speakers=current.speakers.filter(s=>current.segments.some(x=>x.speaker===s.id));
-  editSave();close();renderReview();
+  else if(sp)renameSpeaker(sp,name.value,role.value);
+  // AI의 기존 화자 ID는 이후 구간과 연결되므로 삭제하지 않는다.
+  close();
+  if(p===recP){liveRendered=0;$('live').replaceChildren();renderLive(p)}
+  if(p===current){editSave();if(rec?.state==='inactive')renderReview()}else save(p).catch(e=>status('saveStatus','저장 실패: '+e.message));
  };
  row.append(cancel,ok);
- d.append(make('p','화자 이름을 바꾸면 이 화자의 발언 '+count+'개에 모두 반영됩니다.'),field('화자 이름',name),field('구분 (글자 색)',role),field('이 발언만 다른 화자로',move),row);
+ d.append(make('p',sp?.aiLabels?.includes('화자 미지정')||sp?.name==='화자 미지정'?'로컬 AI는 화자를 구분하지 못합니다. 이 발언만 다른 화자로 지정하려면 아래에서 선택하세요.':'화자 이름을 바꾸면 이 화자의 기존 발언 '+count+'개와 이후 같은 AI 화자 표기에 반영됩니다.'),field('화자 이름',name),field('구분 (글자 색)',role),field('이 발언만 다른 화자로',move),row);
  document.body.append(d);d.showModal();name.select();
 }
 $('saveFile').onclick=()=>current?$('saveMenu').showModal():notice('회의를 먼저 선택하세요.');
@@ -594,3 +631,7 @@ providerSelect.addEventListener('change',()=>{syncHint();prepareLocal()});dialog
  }catch(e){status('recordStatus','브라우저 저장소 오류: '+e.message)}
  if(!window.showDirectoryPicker)$('chooseFolder').title='지원 브라우저: 데스크톱 Chrome/Edge 등';
 })();
+
+
+// Web update version marker (native features remain unchanged).
+document.querySelector('footer').textContent='다담노트 · DADAM Note v0.3.2';
