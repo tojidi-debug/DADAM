@@ -234,3 +234,6 @@ button.two{display:inline-flex;flex-direction:column;align-items:center;justify-
 #webinar .chrow .ch.on{background:#e6f1f9;color:#2c6e9b}#webinar .chrow .ch.on::before{background:#2c6e9b}
 .media:not(#radio) .chdel{opacity:0;transition:opacity .15s}.media:not(#radio) .chrow:hover .chdel{opacity:1}
 .media .chlist label{font-size:11.5px;margin:10px 0 4px}.media .chlist .field input{padding:5px 8px;font-size:12px}.media .chlist .field button{padding:5px 9px}
+
+.vResize{height:9px;margin:2px auto 0;width:70px;border-radius:5px;cursor:ns-resize;background:repeating-linear-gradient(90deg,#d9cfc5 0 2px,transparent 2px 5px);opacity:.7}.vResize:hover{opacity:1;background:repeating-linear-gradient(90deg,#ff9a4a 0 2px,transparent 2px 5px)}
+.media.wide .medialayout{grid-template-columns:1fr}.media.wide .chlist{display:none}

@@ -911,3 +911,17 @@ setInterval(()=>{
 const VIEW_CSS='::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#ffffff,#cbe7fb 35%,#9fd1f3);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-button{display:none;height:0;width:0}';
 // 유튜브 화면에 처음 들어오면 구독 목록부터 연다(PC판, 로그인은 한 번만 하면 유지된다)
 new MutationObserver(()=>{const sec=$('youtube');if(!sec.hidden&&isApp&&!sec.querySelector('webview')&&!sec.dataset.auto){sec.dataset.auto='1';const b=[...sec.querySelectorAll('.ch')].find(x=>/feed\/subscriptions/.test(x.title));openSite('youtube','https://www.youtube.com/feed/subscriptions','구독',b)}}).observe($('youtube'),{attributes:true,attributeFilter:['hidden']});
+
+// 바로보기 크기 조절: 화면 아래 손잡이를 끌어 높이를 바꾸고, '넓게'로 채널 목록을 접어 가로를 넓힌다(크기는 기억)
+for(const sec of document.querySelectorAll('section.media')){
+ const box=sec.querySelector('.viewerbox'), key='dadam-vh-'+sec.id, h=make('div',undefined,'vResize');h.title='끌어서 화면 높이 조절 (두 번 누르면 원래 크기)';box.after(h);
+ try{const v=localStorage.getItem(key);if(v){box.style.aspectRatio='auto';box.style.height=v+'px'}if(localStorage.getItem(key+'-wide')==='1')sec.classList.add('wide')}catch(e){}
+ h.addEventListener('pointerdown',e=>{e.preventDefault();const y0=e.clientY,h0=box.getBoundingClientRect().height;box.style.aspectRatio='auto';box.querySelectorAll('webview,iframe').forEach(w=>w.style.pointerEvents='none');h.setPointerCapture(e.pointerId);
+  const mv=ev=>{box.style.height=Math.max(160,Math.min(innerHeight*.92,h0+ev.clientY-y0))+'px'};
+  const up=()=>{h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);box.querySelectorAll('webview,iframe').forEach(w=>w.style.pointerEvents='');try{localStorage.setItem(key,parseInt(box.style.height))}catch(e){}};
+  h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up)});
+ h.addEventListener('dblclick',()=>{box.style.height='';box.style.aspectRatio='';try{localStorage.removeItem(key)}catch(e){}});
+ const wb=make('button','↔ 넓게','outline compact vWide');wb.type='button';wb.title='채널 목록을 접어 화면을 넓게';sec.querySelector('.vFull').before(wb);
+ const sync=()=>{wb.textContent=sec.classList.contains('wide')?'↔ 목록 보기':'↔ 넓게'};sync();
+ wb.onclick=()=>{sec.classList.toggle('wide');sync();try{localStorage.setItem(key+'-wide',sec.classList.contains('wide')?'1':'0')}catch(e){}};
+}
