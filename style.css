@@ -237,3 +237,40 @@ button.two{display:inline-flex;flex-direction:column;align-items:center;justify-
 
 .vResize{height:9px;margin:2px auto 0;width:70px;border-radius:5px;cursor:ns-resize;background:repeating-linear-gradient(90deg,#d9cfc5 0 2px,transparent 2px 5px);opacity:.7}.vResize:hover{opacity:1;background:repeating-linear-gradient(90deg,#ff9a4a 0 2px,transparent 2px 5px)}
 .media.wide .medialayout{grid-template-columns:1fr}.media.wide .chlist{display:none}
+
+.ytscript{padding:14px 16px}.ytsHead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid #eef1f3;padding-bottom:8px}.ytsInfo{color:#7c8892;font-size:12px;flex:1;min-width:160px}.ytsTools{display:flex;gap:5px}
+.ytsList{max-height:320px;overflow:auto;margin-top:6px}.ytsRow{display:grid;grid-template-columns:56px auto minmax(0,1fr);gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer;align-items:baseline;font-size:13px}.ytsRow:hover{background:#f6f8fa}
+.ytsRow.now{background:#fdecea;box-shadow:inset 3px 0 0 #d4473a}.ytsRow.now .livetext{color:#1a1a1a;font-weight:600}.ytsRow .speakername{font-size:12px}
+.ytsRow{display:flex}.ytsRow .time{flex:none;width:50px}.ytsRow .speakername{flex:none}
+
+.capline{font-size:12.5px;line-height:1.4}.viewerbox:fullscreen .capline{font-size:20px}.rcap .ytsList{max-height:220px}
+
+.capline{transition:opacity .4s}.capline.live{animation:none}.capbox{gap:3px}
+
+/* 본문 너비를 상단(로고~메뉴)과 같게 */
+main{max-width:none!important;margin:0;padding:23px max(32px,calc((100% - 1200px)/2)) 30px!important}@media(max-width:700px){main{padding:14px 12px 22px!important}}
+/* 녹음 막대(세로 막대 물결) 원래 굵기로 */
+.recbar .bars{gap:3px}.recbar .bars i{width:4px}
+.capbox{overflow:hidden!important;border:0!important;scrollbar-width:none}.capbox::-webkit-scrollbar{display:none}
+
+.vctl{position:absolute;right:12px;top:10px;z-index:4;display:flex;gap:4px;opacity:.55;transition:opacity .2s}.viewerbox:hover .vctl{opacity:1}
+.vctl button{width:30px;height:26px;padding:0;border-radius:6px;border:1px solid #ffffff44;background:#00000066;color:#fff;font-size:12px;line-height:1}.vctl button:hover{background:#ff9a4acc}.vctl button.on{border-color:#ff9a4a}
+
+.liverow .speakername.editable{background:transparent;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;font-weight:700;text-decoration:underline dotted;text-underline-offset:3px}
+.liverow .livetext.editable{cursor:text}.liverow .livetext.editable:hover{background:#f6f9fb}.liverow .livetext[contenteditable=true]{background:#fffbe6;outline:1px solid #f0d58a;border-radius:4px}.liverow .livetext.edited{border-bottom:1px dashed #c9b26b}
+.inlineedit{width:110px;padding:2px 5px;font-size:12px}
+.markbar{display:inline-flex;gap:2px;flex:none}.markbtn{padding:2px 5px;font-size:13px;border:1px solid #eadfd5;background:#fff;border-radius:6px;line-height:1.2}.markbtn:hover{background:#fff4e5}
+.marklist{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.markchip{padding:2px 7px;font-size:11.5px;border:1px solid #f0d9bf;background:#fffaf4;border-radius:10px}
+.termsdlg{width:min(92vw,560px)}.termsdlg textarea{width:100%;font-size:13px;margin:8px 0}
+
+.memtabs{display:flex;gap:4px;margin:10px 0 6px}.memtabs button{padding:4px 10px;font-size:12px;border:1px solid #e3d7cb;background:#fff;border-radius:6px}.memtabs button.on{background:#fff1de;border-color:#f0b877;color:#b25e09}
+.mempane{max-height:52vh;overflow:auto}.mempane label{font-size:12px;margin:8px 0 4px}.memtable{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}.memtable th{text-align:left;font-weight:600;color:#55626c;padding:3px;border-bottom:1px solid #eee}.memtable td{padding:2px 3px}.memtable input,.memtable select{padding:3px 5px;font-size:12px}
+
+#nav-admin{color:#55626c;background:#eef1f3}#nav-admin.active{background:#55626c;color:#fff}#nav-admin.active .ni{color:#55626c}
+#admin .adminSettings details.settings{border:0;padding:0;margin:0;box-shadow:none}#admin .adminSettings details.settings>summary{display:none}#admin .adminMem h2{margin-bottom:6px}
+
+.admingrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}.admingrid .card{padding:14px 16px}.admingrid h2{font-size:15px;margin:0 0 8px}
+#admin .setgrid{grid-template-columns:1fr}#admin .setcell:nth-child(odd){border-right:0}#admin .setnote{display:none}#admin .mempane{max-height:none}#admin .mempane textarea{font-size:12px}
+@media(max-width:900px){.admingrid{grid-template-columns:1fr}}
+#admin .setcell:has(#termsBtn){display:none}
+header{padding-left:max(32px,calc((100% - 1200px)/2))!important;padding-right:max(32px,calc((100% - 1200px)/2))!important}@media(max-width:700px){header{padding:10px 14px!important}}

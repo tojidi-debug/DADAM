@@ -49,7 +49,7 @@ async function recoverRecordings(){
 /* ---------- 화자 · 발언 ---------- */
 function speakerFor(p,name){
  name=String(name||'발언자').trim().slice(0,40)||'발언자';
- let s=p.speakers.find(x=>x.name===name);
+ let s=p.speakers.find(x=>x.aiLabels?.includes(name))||p.speakers.find(x=>x.name===name);
  if(!s){s={id:uid(),name,role:name.startsWith('질의자')?'question':name.startsWith('답변자')?'answer':'other'};p.speakers.push(s)}
  return s;
 }
@@ -68,7 +68,7 @@ function diarize(p,emb,text){
 function addSegments(p,segs,offset,dur){
  let last=p.segments.length?p.segments[p.segments.length-1].start:0;
  for(const x of segs){
-  const text=String(x?.text||'').trim();if(!text)continue;
+  const text=fixTerms(String(x?.text||'').trim());if(!text)continue;
   const n=Number(x.start), e=Number(x.end);
   const start=Math.max(last,offset+(Number.isFinite(n)?Math.min(Math.max(0,n),dur):0));last=start;
   let who=x.speaker;
@@ -108,7 +108,7 @@ async function geminiChunk(wav,p){
   +'들리지 않는 내용을 만들어내지 말고, 발언이 없으면 segments를 빈 배열로 반환하세요.'
   +(known?'\n지금까지 사용한 화자 표기: '+known+' (같은 사람이면 같은 표기를 유지)':'')
   +(tail?'\n직전 발언(맥락 참고용, 다시 적지 말 것):\n'+tail:'')
-  +'\n예상 화자 수: '+($('speakerCount').value||'자동');
+  +'\n예상 화자 수: '+($('speakerCount').value||'자동')+(termPrompt()?'\n이 회의에서 자주 나오는 전문용어(들리면 이 표기로): '+termPrompt():'');
  const raw=await geminiCall([{text},{inline_data:{mime_type:'audio/wav',data:await blobB64(wav)}}],{temperature:0,responseMimeType:'application/json',responseJsonSchema:SCHEMA});
  let parsed;try{parsed=JSON.parse(raw.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'))}catch(e){throw new Error('Gemini가 스크립트 형식(JSON)으로 응답하지 않았습니다')}
  if(!Array.isArray(parsed?.segments))throw new Error('Gemini 응답 형식 오류');
@@ -175,7 +175,7 @@ function localAsr(audio,statusId,model='small'){const run=()=>localAsrRaw(audio,
 async function localAsrRaw(audio,statusId,model){
  if(nativeAsr?.ready){ // PC에 설치된 엔진(faster-whisper)으로 인식 — 브라우저 내장 방식보다 훨씬 빠르다
   const pcm=new Int16Array(audio.length);for(let i=0;i<audio.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,audio[i]*32768));
-  const r=await fetch('asr?model='+model,{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
+  const r=await fetch('asr?model='+model+(termPrompt()?'&prompt='+encodeURIComponent(termPrompt()):''),{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error('로컬 AI 처리 실패: '+(d.error||r.status));
   return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text,emb:x.emb||null,diar:true}))};
  }
@@ -226,9 +226,14 @@ function cutPoint(pcm,from){ // 구간 끝 15초 안에서 가장 조용한 지�
 }
 async function transcribeAll(p,provider,statusId){
  status(statusId,'음성 파일 해석 중…');
- const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await p.blob.arrayBuffer());
- const pcm=new Int16Array(buf.length);
- {const mix=new Float32Array(buf.length);for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}pcm.set(toInt16(mix))}
+ let pcm;
+ try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await p.blob.arrayBuffer());
+  pcm=new Int16Array(buf.length);const mix=new Float32Array(buf.length);for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}pcm.set(toInt16(mix))}
+ catch(e){ // wma처럼 브라우저가 못 여는 형식: PC판은 음성 인식 엔진으로 변환한다
+  if(!nativeAsr?.ready)throw new Error('이 형식은 여기서 열 수 없습니다. (PC판은 wma 등도 변환합니다) mp3·m4a·wav로 바꿔 넣어 주세요.');
+  status(statusId,'음성 파일 형식 변환 중…');const r=await fetch('asr/decode',{method:'POST',body:p.blob});if(!r.ok)throw new Error('음성 파일 형식을 읽지 못했습니다.');
+  pcm=new Int16Array(await r.arrayBuffer());if(!pcm.length)throw new Error('음성을 찾지 못했습니다.')}
+ if(provider==='gemini'&&pcm.length/RATE>600&&nativeAsr?.ready){provider='local';status(statusId,'10분 넘는 음성은 API 키를 쓰지 않고 로컬 AI로 받아씁니다.')} // 길이를 안 뒤 한 번 더 확인
  const t={speakers:[],segments:[],blob:p.blob,title:p.title,id:p.id};let fails=0;$('live').textContent='';liveRendered=0;
  for(let from=0;from<pcm.length;){
   const to=cutPoint(pcm,from), a=from/RATE, b=to/RATE;
@@ -248,7 +253,8 @@ async function runAI(action,button,statusId){
  const p=current;if(!p){status(statusId,'회의를 먼저 선택하세요.');return}
  saving=true;button.disabled=true;$('start').disabled=true;$('importBtn').disabled=true;status(statusId,'AI 처리 중…');
  try{
-  const provider=$('provider').value;
+  let provider=$('provider').value;
+  if(action==='transcribe'&&provider==='gemini'&&nativeAsr?.ready&&((p.blob?.size||0)>10*1048576||(p.duration||0)>600)){provider='local';status(statusId,'10분 넘는 음성 파일은 API 키를 쓰지 않고 이 PC의 로컬 AI로 받아씁니다. 오타 수정·핵심 정리는 「AI 활용」에서 하세요.')} // 용량이 큰 파일은 API를 쓰지 않는다
   if(action==='summary'){
    if(provider!=='gemini')throw new Error('로컬 음성 인식은 요약 기능을 지원하지 않습니다. Gemini를 선택하거나 직접 요약해 주세요.');
    if(!p.segments.length)throw new Error('요약할 스크립트가 없습니다.');
@@ -297,7 +303,9 @@ async function liveSeek(p,t){
 function rowFor(p,seg){
  const sp=p.speakers.find(s=>s.id===seg.speaker), row=make('div',undefined,'liverow');addPauseMark(p,seg,row);
  const tm=make('button',fmt(seg.start),'time seek');tm.type='button';tm.title=fmt(seg.start)+'부터 듣기';tm.onclick=()=>liveSeek(p,seg.start);
- row.append(tm,make('strong',sp?.name||'미지정','speakername '+(sp?.role||'other')),make('span',seg.text,'livetext'));
+ const who=make('button',sp?.name||'미지정','speakername editable '+(sp?.role||'other'));who.type='button';who.title='눌러서 화자 이름 바꾸기 (이 사람의 모든 발언에 반영)';who.onclick=()=>liveRename(p,seg,who);
+ const tx=make('span',seg.text,'livetext editable');tx.title='눌러서 문장 고치기';tx.onclick=()=>liveEditText(p,seg,tx);if(seg.edited)tx.classList.add('edited');
+ row.append(tm,who,tx);
  return row;
 }
 function renderLive(p){
@@ -490,7 +498,7 @@ $('start').onclick=async()=>{
   node=new AudioWorkletNode(ctx,'dadam-pcm');node.port.onmessage=e=>onBlock(e.data);
   src.connect(node);node.connect(ctx.destination); // 출력은 무음. 연결해야 브라우저가 처리 노드를 계속 구동한다.
   current=newProject(new Blob([],{type:'audio/wav'}),dateCode(new Date())+'_회의_'+Date.now()+'.wav',0);
-  current.recording=true;current.rate=recRate;if(media){current.mediaKind=media.id;current.soundOnly=mediaMode(media)==='audio';current.textOnly=mediaMode(media)==='text'}await save();recP=current;
+  current.recording=true;current.rate=recRate;if(media){media.querySelector('.liveSlot').append($('liveCard'));current.mediaKind=media.id;current.soundOnly=mediaMode(media)==='audio';current.textOnly=mediaMode(media)==='text'}await save();recP=current;
   pending=[];pendingLen=0;seq=0;failed=[];lastWrite=Promise.resolve();total=0;
   liveStarted=liveOn;liveBuf=[];liveLen=0;liveStart=0;liveDoneSec=0;liveFail=0;liveRendered=0;draining=Promise.resolve();interimAt=0;interimGen++;interimSlow=0;interimText='';pendingJobs=[];streamClose();nsStart();if(liveOn&&liveProvider==='gemini'&&recRate===RATE)streamOpen();showInterim();
   $('live').replaceChildren();$('liveCard').hidden=false;
@@ -696,20 +704,24 @@ $('fixTypos').onclick=async()=>{
  if(!p?.segments?.length)return status('fixStatus','고칠 스크립트가 없습니다.');
  if(rec&&rec.state!=='inactive')return status('fixStatus','녹음을 마친 뒤 실행하세요. (녹음 중에는 스크립트가 계속 바뀝니다)');
  try{
-  await geminiReady('스크립트 글자(음성 아님)를 Google Gemini로 보내 오타를 고칩니다. 기밀 자료라면 보내기 전에 확인하세요. 계속할까요?','보내기','취소');
+  await geminiReady('스크립트 글자(음성 아님)를 Google Gemini로 보내 오타를 고치고 핵심을 정리합니다. 기밀 자료라면 보내기 전에 확인하세요. 계속할까요?','보내기','취소');
   b.disabled=true;let fixed=0;
   const list=p.segments.filter(s=>s.text.trim()&&!/^\[.*구간 변환 실패/.test(s.text));
   for(let i=0;i<list.length;i+=40){
    const part=list.slice(i,i+40);status('fixStatus','오타 수정 중… '+Math.min(i+40,list.length)+'/'+list.length);
    const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n'
-    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.\n'
+    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+'\n'
     +'바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
    const out=JSON.parse(await geminiCall([{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}}},required:['fixes']},temperature:0}));
    for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id);const t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20){s.text=t;fixed++}}
   }
   await save(p).catch(()=>{});
   const box=$('live');box.textContent='';liveRendered=0;renderLive(p);if(current===p)renderReview();
-  status('fixStatus',fixed?'오타 수정 완료: '+fixed+'개 발언을 고쳤습니다. 원래 문장은 검토 화면에서 확인할 수 있습니다.':'고칠 오타를 찾지 못했습니다.');
+  status('fixStatus',(fixed?'오타 수정 '+fixed+'개 발언':'고칠 오타 없음')+' · 핵심 정리 중…');
+  const tr=p.segments.map(x=>fmt(x.start)+' '+(p.speakers.find(y=>y.id===x.speaker)?.name||'')+': '+x.text).join('\n').slice(0,180000);
+  const sum=await geminiCall([{text:'다음 회의 스크립트를 한국어로 정리하세요. 형식: ① 핵심 요약(3~5줄) ② 주요 질의·답변(질의자/답변자별) ③ 결정·확인사항 ④ 추가 확인 필요사항. 스크립트에 없는 내용은 만들지 말고, 각 항목 끝에 근거 발언 시각을 (00:00)처럼 적으세요. 숫자·금액·부정 표현은 원문 그대로 옮기고 불확실하면 [확인 필요]로 표시하세요.\n\n'+tr}],{temperature:0});
+  p.notes=sum;await save(p).catch(()=>{});if(current===p)$('notes').value=sum;
+  status('fixStatus','AI 활용 완료: '+(fixed?'오타 '+fixed+'개 수정, ':'')+'핵심 정리는 「스크립트 검토」의 핵심사항 칸에 넣었습니다. 원래 문장은 검토 화면에서 확인할 수 있습니다.');
  }catch(e){status('fixStatus','오타 수정 실패: '+e.message)}
  finally{b.disabled=false}
 };
@@ -736,9 +748,9 @@ async function resolveStream(r){
  if(k==='sbs')return (await get('https://apis.sbs.co.kr/play-api/1.0/livestream/'+v+'?protocol=hls&ssl=Y')).trim();
  throw new Error('알 수 없는 채널');
 }
-let radioEl=null, radioHls=null, radioCtx=null, radioAna=null, radioDest=null, radioOut=null, radioRaf=0, radioPage='';
+let radioEl=null, radioHls=null, radioCtx=null, radioAna=null, radioDest=null, radioOut=null, radioCapNode=null, radioRaf=0, radioPage='';
 const radioCap=()=>radioEl&&!radioEl.paused&&radioDest?radioDest.stream:null; // 재생 소리를 그대로 녹음용으로 넘긴다
-function stopRadio(){cancelAnimationFrame(radioRaf);radioHls?.destroy();radioHls=null;if(radioEl){radioEl.pause();radioEl.removeAttribute('src');radioEl.load()}}
+function stopRadio(){cancelAnimationFrame(radioRaf);rcap.lines=[];rcap.partial='';rcap.reset=true;rcap.proj={speakers:[],segments:[],spkEmb:{}};rcap.letters={};rcapRender();radioHls?.destroy();radioHls=null;if(radioEl){radioEl.pause();radioEl.removeAttribute('src');radioEl.load()}}
 async function playRadio(st,btn){
  const sec=$('radio'), box=sec.querySelector('.viewerbox');stopRadio();stopOtherViews('radio');
  sec.querySelectorAll('.ch').forEach(b=>b.classList.toggle('on',b===btn));
@@ -751,7 +763,7 @@ async function playRadio(st,btn){
   else radioEl.src=url;
   await radioEl.play();
   mstatus(sec,'재생 중 · 필요한 부분에서 녹음(REC)을 누르세요.');
-  if(isApp&&!radioCtx){radioCtx=new AudioContext();const src=radioCtx.createMediaElementSource(radioEl);radioAna=radioCtx.createAnalyser();radioAna.fftSize=1024;radioOut=radioCtx.createGain();src.connect(radioAna);radioAna.connect(radioOut);radioOut.connect(radioCtx.destination);radioDest=radioCtx.createMediaStreamDestination();src.connect(radioDest);applyVol($('radio'))} // 듣는 음량만 바꾸고 녹음 크기는 그대로
+  if(isApp&&!radioCtx){radioCtx=new AudioContext();const src=radioCtx.createMediaElementSource(radioEl);radioAna=radioCtx.createAnalyser();radioAna.fftSize=1024;radioOut=radioCtx.createGain();src.connect(radioAna);radioAna.connect(radioOut);radioOut.connect(radioCtx.destination);radioDest=radioCtx.createMediaStreamDestination();src.connect(radioDest);applyVol($('radio'));radioCapStart(src)} // 듣는 음량만 바꾸고 녹음 크기는 그대로
   radioCtx?.resume();drawWave(cv);
  }catch(e){
   console.warn('radio fail',e.message);mstatus(sec,'이 채널을 바로 재생하지 못했습니다 ('+e.message+'). 「채널로 이동」을 누르면 방송사 화면에서 들을 수 있습니다.'+(isApp?'':' (웹판은 녹음할 때 그 탭을 고르고 「탭 오디오도 공유」를 켜세요)'));
@@ -786,8 +798,9 @@ function openSite(kind,url,name,btn){
  url=String(url||'').trim();const sec=$(kind);if(!/^https:\/\//i.test(url))return mstatus(sec,'https:// 로 시작하는 링크를 넣어 주세요.');
  siteUrl[kind]=url;stopRadio();stopOtherViews(kind);const box=sec.querySelector('.viewerbox');box.textContent='';sec.querySelector('.viewerTitle').textContent=name||url;
  sec.querySelectorAll('.ch').forEach(b=>b.classList.toggle('on',b===btn));
- if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',url);w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));w.addEventListener('page-title-updated',e=>{if(!name)sec.querySelector('.viewerTitle').textContent=e.title});box.append(w);mstatus(sec,'재생한 뒤 필요한 부분에서 녹음(REC)을 누르세요. (이 PC에서 나는 다른 소리도 함께 녹음되니 꺼 두세요)');return}
+ if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',url);w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));if(kind==='youtube')ytWatch(w);w.addEventListener('page-title-updated',e=>{if(!name)sec.querySelector('.viewerTitle').textContent=e.title});box.append(w);mstatus(sec,'재생한 뒤 필요한 부분에서 녹음(REC)을 누르세요. (이 PC에서 나는 다른 소리도 함께 녹음되니 꺼 두세요)');return}
  const yt=kind==='youtube'&&ytEmbed(url);
+ if(yt)ytWebVideo(url);
  if(yt){const f=document.createElement('iframe');f.src=yt;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';box.append(f);mstatus(sec,'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.');return}
  box.append(make('p','이 사이트는 웹판에서 화면 안에 넣을 수 없어 새 탭으로 열었습니다. 녹음(REC) 때 그 탭을 고르고 「탭 오디오도 공유」를 켜 주세요. (PC판은 이 화면 안에서 바로 보입니다)','viewerempty'));
  window.open(url,'dadam-player');
@@ -888,23 +901,27 @@ for(const sec of document.querySelectorAll('section.media')){
  opts.reverse().forEach(o=>bar.prepend(o));bar.append(clock);
  const cv=document.createElement('canvas');cv.className='mwave';cv.width=180;cv.height=40;bar.append(cv);
 }
-// 작은 물결: 녹음·스크립트 처리 중일 때만 아주 천천히 움직인다
-(()=>{let ph=0, amp=0;const draw=()=>{requestAnimationFrame(draw);
- const busy=!!((rec&&rec.state==='recording')||saving||audioBusy||pendingJobs.length);amp+=((busy?1:.15)-amp)*.02;if(busy)ph+=.008;
- for(const cv of document.querySelectorAll('section.media:not([hidden]) .mwave')){const g=cv.getContext('2d'),W=cv.width,H=cv.height;g.clearRect(0,0,W,H);
-  for(const [f,a,c] of [[1.3,1,'#ff9a4a'],[2.1,.55,'#f3b87799']]){g.strokeStyle=c;g.lineWidth=2;g.beginPath();for(let x=0;x<=W;x+=3){const t=x/W,y=H/2+Math.sin(t*Math.PI*2*f+ph*(1+f*.4))*H*.32*a*amp*Math.sin(Math.PI*t);x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}}};draw()})();
+// 작은 막대 미터(세로 막대): 녹음 중이면 소리 크기를 부드럽게 따라가고, 처리 중이면 천천히 일렁인다
+(()=>{const N=22, lv=new Float32Array(N);let ph=0;const d=new Uint8Array(64);const draw=()=>{requestAnimationFrame(draw);
+ const recOn=rec&&rec.state==='recording', busy=!!(saving||audioBusy||pendingJobs.length);if(analyser&&recOn)analyser.getByteFrequencyData(d);ph+=.03;
+ for(let i=0;i<N;i++){const target=recOn&&analyser?d[2+i*2]/255:busy?(.25+.2*Math.sin(ph+i*.5)):.05;lv[i]+=(target-lv[i])*.12}
+ for(const cv of document.querySelectorAll('section.media:not([hidden]) .mwave')){const g=cv.getContext('2d'),W=cv.width,H=cv.height,w=W/N;g.clearRect(0,0,W,H);
+  for(let i=0;i<N;i++){const h=Math.max(3,lv[i]*H*.95);g.fillStyle=recOn?'#e5a48a':'#efcfbf';const x=i*w+w*.25;g.beginPath();g.roundRect?g.roundRect(x,(H-h)/2,w*.5,h,2):g.rect(x,(H-h)/2,w*.5,h);g.fill()}}};draw()})();
 
-// 라디오 물결 화면 위 자막: 녹음 중이면 최근 발언이 아래에서 위로 올라가며 표시된다 (화자: 내용)
-let capKey='';
+// 라디오 물결 화면 위 자막: 최근 발언이 아래에서 위로 올라간다. 바뀐 줄만 고쳐 깜빡이지 않게 한다
 setInterval(()=>{
  const box=$('radio').querySelector('.viewerbox');if($('radio').hidden||!box.querySelector('canvas'))return;
  let cap=box.querySelector('.capbox');if(!cap){cap=make('div',undefined,'capbox');box.append(cap)}
- const p=(rec&&rec.state!=='inactive'&&recP?.mediaKind==='radio')?recP:(current?.mediaKind==='radio'?current:null);
- const lines=[];
- if(p){for(const seg of p.segments.slice(-4)){const nm=p.speakers.find(x=>x.id===seg.speaker)?.name||'';const t=seg.text.length>90?'…'+seg.text.slice(-90):seg.text;lines.push([nm,t,false])}
-  if(rec&&rec.state!=='inactive'&&p===recP){const it=$('liveInterim').querySelector('.livetext')?.textContent||'';if(it)lines.push(['',it.length>90?'…'+it.slice(-90):it,true])}}
- const key=JSON.stringify(lines);if(key===capKey)return;capKey=key;
- cap.replaceChildren(...lines.slice(-5).map(([n,t,live])=>{const d=make('div',undefined,'capline'+(live?' live':''));if(n)d.append(make('b',n+': '));d.append(document.createTextNode(t));return d}));
+ const recRadio=rec&&rec.state!=='inactive'&&recP?.mediaKind==='radio', cut=t=>t.length>110?'…'+t.slice(-110):t, lines=[];
+ if(recRadio){const p=recP;for(const seg of p.segments.slice(-4))lines.push({k:'s'+seg.id,who:p.speakers.find(x=>x.id===seg.speaker)?.name||'',text:cut(seg.text)});
+  const it=$('liveInterim').querySelector('.livetext')?.textContent||'';if(it)lines.push({k:'live',who:'',text:cut(it),live:true})}
+ else{for(const x of rcap.lines.slice(-4))lines.push({k:'r'+x.k,who:x.who,text:cut(x.text)});if(rcap.partial)lines.push({k:'live',who:'',text:cut(rcap.partial),live:true})}
+ const keep=new Set(lines.map(l=>l.k));
+ for(const el of [...cap.children])if(!keep.has(el.dataset.k)){el.remove()}
+ lines.forEach((l,i)=>{let el=[...cap.children].find(x=>x.dataset.k===l.k);
+  if(!el){el=make('div',undefined,'capline'+(l.live?' live':''));el.dataset.k=l.k;el.append(make('b',''),make('span',''));if(l.live)el.style.animation='none'}
+  const b=el.firstChild, sp=el.lastChild;b.textContent=l.who?l.who+': ':'';if(sp.textContent!==l.text)sp.textContent=l.text;
+  if(cap.children[i]!==el)cap.insertBefore(el,cap.children[i]||null)});
 },400);
 
 // 바로보기 화면 안의 스크롤바도 앱과 같은 얇은 하늘색으로
@@ -925,3 +942,236 @@ for(const sec of document.querySelectorAll('section.media')){
  const sync=()=>{wb.textContent=sec.classList.contains('wide')?'↔ 목록 보기':'↔ 넓게'};sync();
  wb.onclick=()=>{sec.classList.toggle('wide');sync();try{localStorage.setItem(key+'-wide',sec.classList.contains('wide')?'1':'0')}catch(e){}};
 }
+
+/* ---------- 유튜브 영상 스크립트: 자막을 통째로 가져와 표시, 지금 재생 중인 줄 강조, Gemini 정밀 스크립트 ---------- */
+const yt={vid:'',title:'',segs:[],source:'',w:null};
+const ytPanel=(()=>{const sec=$('youtube'), pn=make('div',undefined,'card sectionspace ytscript');pn.hidden=true;
+ const head=make('div',undefined,'ytsHead');head.append(make('strong','영상 스크립트'),make('span','','ytsInfo'));
+ const tools=make('span',undefined,'ytsTools');for(const [t,c] of [['✨ Gemini 정밀 스크립트','btn-ai ytsGem'],['다담노트에 저장','btn-json ytsSave'],['txt 저장','btn-txt ytsTxt']]){const b=make('button',t,'compact '+c);b.type='button';tools.append(b)}
+ head.append(tools);pn.append(head,make('div',undefined,'ytsList'));sec.querySelector('.liveSlot').before(pn);return pn})();
+const ytInfo=t=>{ytPanel.querySelector('.ytsInfo').textContent=t};
+const ytVidOf=u=>{try{const x=new URL(u);if(/youtu\.be$/.test(x.hostname))return x.pathname.slice(1,12);if(x.pathname==='/watch')return x.searchParams.get('v')||'';const m=x.pathname.match(/^\/(?:live|shorts|embed)\/([\w-]{11})/);return m?m[1]:''}catch(e){return ''}};
+function ytWatch(w){ // 재생 창의 주소가 영상으로 바뀌면 자막을 가져온다
+ yt.w=w;let timer=0;const check=()=>{const v=ytVidOf(w.getURL());if(!v){if(!yt.segs.length)ytPanel.hidden=true;return}if(v===yt.vid)return;yt.vid=v;yt.segs=[];yt.source='';clearTimeout(timer);ytPanel.hidden=false;ytInfo('자막 불러오는 중…');ytRender();timer=setTimeout(()=>ytLoadCaptions(w,v),2500)};
+ for(const ev of ['did-navigate','did-navigate-in-page','dom-ready'])w.addEventListener(ev,check);
+}
+function ytWebVideo(url){const v=ytVidOf(url);if(!v)return;yt.vid=v;yt.w=null;yt.segs=[];yt.source='';yt.title='';ytPanel.hidden=false;ytRender();ytInfo('웹판은 유튜브 자막을 바로 가져올 수 없습니다. 「Gemini 정밀 스크립트」를 쓰거나 PC판을 이용하세요.')}
+async function ytLoadCaptions(w,vid){
+ const PARSE=`const ev=(JSON.parse(txt).events||[]).filter(e=>e.segs).map(e=>({start:e.tStartMs/1000,end:(e.tStartMs+(e.dDurationMs||0))/1000,text:e.segs.map(x=>x.utf8||'').join('').replace(/\\s+/g,' ').trim()})).filter(x=>x.text);`;
+ try{
+  // 1) 영상 정보와 자막 목록 확인 → 자막 파일을 바로 받아 본다
+  const r=await w.executeJavaScript(`(async()=>{
+   const P=document.querySelector('#movie_player'), get=()=>(P&&P.getPlayerResponse&&P.getPlayerResponse())||window.ytInitialPlayerResponse;
+   let pr=get();for(let i=0;i<6&&(!pr||pr.videoDetails?.videoId!==${JSON.stringify(vid)});i++){await new Promise(r=>setTimeout(r,1000));pr=get()}
+   const title=pr?.videoDetails?.title||document.title, tr=pr?.captions?.playerCaptionsTracklistRenderer?.captionTracks||[];
+   if(!tr.length)return {title,err:'이 영상에는 자막이 없습니다'};
+   const pick=tr.find(t=>t.languageCode==='ko'&&t.kind!=='asr')||tr.find(t=>t.languageCode==='ko')||tr.find(t=>t.kind!=='asr')||tr[0];
+   let txt='';try{txt=await (await fetch(pick.baseUrl+'&fmt=json3',{credentials:'include'})).text()}catch(e){}
+   if(txt){${PARSE}if(ev.length)return {title,lang:pick.languageCode,asr:pick.kind==='asr',ev}}
+   // 바로 못 받으면 플레이어 자막을 켜서 플레이어가 받는 자막 주소를 쓴다
+   const btn=document.querySelector('.ytp-subtitles-button'), wasOff=!btn||btn.getAttribute('aria-pressed')!=='true';
+   try{P.loadModule&&P.loadModule('captions');P.setOption&&P.setOption('captions','track',{languageCode:pick.languageCode,kind:pick.kind||''})}catch(e){}
+   if(btn&&wasOff)btn.click();
+   return {title,lang:pick.languageCode,asr:pick.kind==='asr',need:true,wasOff};
+  })()`,true);
+  if(vid!==yt.vid)return;
+  yt.title=r.title||'';
+  let ev=r.ev;
+  if(!ev&&r.need&&isApp){
+   let url='';for(let i=0;i<14&&!url;i++){await new Promise(z=>setTimeout(z,700));try{url=(await (await fetch('ytcap?v='+encodeURIComponent(vid))).json()).url||''}catch(e){}}
+   if(url){const u=new URL(url);u.searchParams.set('fmt','json3');
+    ev=await w.executeJavaScript(`(async()=>{let txt='';try{txt=await (await fetch(${JSON.stringify(u.toString())},{credentials:'include'})).text()}catch(e){}if(!txt)return [];${PARSE}return ev})()`,true);}
+   if(r.wasOff)w.executeJavaScript(`(b=>{if(b&&b.getAttribute('aria-pressed')==='true')b.click()})(document.querySelector('.ytp-subtitles-button'))`).catch(()=>{}); // 켜 두었던 자막은 다시 끈다
+  }
+  if(vid!==yt.vid)return;
+  if(r.err||!ev?.length){ytInfo((r.err||'자막을 받지 못했습니다')+'. '+($('geminiKey').value.trim()?'「Gemini 정밀 스크립트」로 만들 수 있습니다.':'Gemini 키를 넣으면 「Gemini 정밀 스크립트」로 만들 수 있습니다.'));ytRender();return}
+  const segs=[];for(const e of ev){const last=segs[segs.length-1]; // 자동 자막 조각을 15초 안쪽 문장 단위로 묶는다
+   if(last&&e.start-last.start<15&&!/[.?!。]$/.test(last.text))last.text+=' '+e.text,last.end=Math.max(last.end,e.end);else segs.push({...e})}
+  yt.segs=segs;yt.source=(r.asr?'자동 자막':'자막')+' ('+r.lang+')';ytInfo(yt.source+' · '+segs.length+'줄 · 줄을 누르면 그 부분부터 재생');ytRender();
+ }catch(e){if(vid===yt.vid){ytInfo('자막을 가져오지 못했습니다 ('+e.message+')');ytRender()}}
+}
+function ytRender(){
+ const list=ytPanel.querySelector('.ytsList');list.textContent='';
+ yt.segs.forEach((g,i)=>{const row=make('div',undefined,'ytsRow');row.dataset.i=i;const tm=make('button',fmt(g.start),'time seek');tm.type='button';
+  row.append(tm);if(g.speaker)row.append(make('strong',g.speaker,'speakername answer'));row.append(make('span',g.text,'livetext'));row.onclick=()=>ytSeek(g.start);list.append(row)});
+}
+function ytSeek(t){if(yt.w)yt.w.executeJavaScript(`(v=>{if(v){v.currentTime=${Number(t)||0};v.play()}})(document.querySelector('video'))`).catch(()=>{})}
+setInterval(async()=>{ // 지금 재생 중인 줄을 강조하고 화면 안으로 따라간다
+ if($('youtube').hidden||!yt.w||!yt.segs.length||!yt.w.isConnected)return;
+ let t=0;try{t=await yt.w.executeJavaScript('document.querySelector("video")?.currentTime||0')}catch(e){return}
+ let at=-1;yt.segs.forEach((g,i)=>{if(g.start<=t+.3)at=i});
+ const rows=ytPanel.querySelectorAll('.ytsRow');rows.forEach((r,i)=>{const on=i===at;if(on&&!r.classList.contains('now')){const L=r.parentElement;L.scrollTo({top:r.offsetTop-L.offsetTop-L.clientHeight/3,behavior:'smooth'})}r.classList.toggle('now',on)});
+},800);
+ytPanel.querySelector('.ytsGem').onclick=async()=>{
+ const b=ytPanel.querySelector('.ytsGem'), vid=yt.vid;if(!vid)return ytInfo('먼저 유튜브 영상을 여세요.');
+ try{
+  await geminiReady('유튜브 영상 링크를 Google Gemini에 보내 전체 스크립트(화자 포함)를 만듭니다. 영상 길이에 따라 수십 초~몇 분 걸리고 API 사용량이 생길 수 있습니다. 계속할까요?','보내기','취소');
+  b.disabled=true;ytInfo('Gemini가 영상을 분석하는 중… (긴 영상은 몇 분 걸릴 수 있습니다)');
+  const prompt='이 유튜브 영상의 말소리를 처음부터 끝까지 빠짐없이 한국어 스크립트로 받아 적으세요. 요약하지 말고 들리는 그대로 적되, 맞춤법·띄어쓰기는 바르게 하세요. 말하는 사람이 바뀌면 새 항목으로 나누고, 화자는 이름이 나오면 이름, 아니면 진행자·출연자1·출연자2처럼 구분하세요. start는 그 말이 시작되는 초(숫자)입니다.';
+  const out=JSON.parse(await geminiCall([{fileData:{fileUri:'https://www.youtube.com/watch?v='+vid}},{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{segments:{type:'array',items:{type:'object',properties:{start:{type:'number'},speaker:{type:'string'},text:{type:'string'}},required:['start','text']}}},required:['segments']},temperature:0}));
+  if(vid!==yt.vid)return;
+  yt.segs=(out.segments||[]).filter(x=>String(x.text||'').trim()).map(x=>({start:Math.max(0,Number(x.start)||0),text:String(x.text).trim(),speaker:String(x.speaker||'').slice(0,20)})).sort((a,b)=>a.start-b.start);
+  yt.source='Gemini 정밀 스크립트';ytInfo(yt.source+' · '+yt.segs.length+'개 발언 · 원본과 대조해 주세요');ytRender();
+ }catch(e){ytInfo('Gemini 스크립트 실패: '+e.message)}finally{b.disabled=false}
+};
+function ytProject(){
+ const p=newProject(new Blob([],{type:'audio/wav'}),'youtube_'+yt.vid+'.txt',yt.segs.length?yt.segs[yt.segs.length-1].start:0);
+ p.title=(yt.title||'유튜브 '+yt.vid).slice(0,80);p.mediaKind='youtube';p.noAudio=true;p.size=0;p.url='https://www.youtube.com/watch?v='+yt.vid;p.speakers=[];
+ p.segments=yt.segs.map(g=>{const sp=speakerFor(p,g.speaker||'화자 미지정');return {id:uid(),speaker:sp.id,start:Math.round(g.start*10)/10,text:g.text,original:g.text}});return p}
+ytPanel.querySelector('.ytsSave').onclick=async()=>{if(!yt.segs.length)return ytInfo('저장할 스크립트가 없습니다.');const p=ytProject();await save(p);await history();await exportMedia(p,new Blob(['\ufeff'+p.url+'\n'+scriptText(p)],{type:'text/plain;charset=utf-8'}),'txt');ytInfo('다담노트 회의 목록에 저장했습니다 (스크립트 검토에서 열 수 있습니다).')};
+ytPanel.querySelector('.ytsTxt').onclick=()=>{if(!yt.segs.length)return ytInfo('저장할 스크립트가 없습니다.');const p=ytProject();download(new Blob(['\ufeff'+p.url+'\n'+scriptText(p)],{type:'text/plain;charset=utf-8'}),safeName(p.title)+'_script.txt')};
+
+/* ---------- 라디오 실시간 자막: 녹음하지 않아도 채널을 누르면 바로 자막(PC판) ---------- */
+const rcap={lines:[],partial:'',buf:[],len:0,busy:false,reset:true,t0:0,n:0,proj:{speakers:[],segments:[],spkEmb:{}},letters:{}};
+const rcapPanel=(()=>{const sec=$('radio'), pn=make('div',undefined,'card sectionspace ytscript rcap');pn.hidden=true;const head=make('div',undefined,'ytsHead');head.append(make('strong','라디오 실시간 자막'),make('span','녹음하지 않아도 표시됩니다. 저장하려면 음성녹음(REC)을 누르세요.','ytsInfo'));pn.append(head,make('div',undefined,'ytsList'));sec.querySelector('.liveSlot').before(pn);return pn})();
+async function radioCapStart(src){
+ if(!isApp||radioCapNode)return;
+ try{await radioCtx.audioWorklet.addModule(workletUrl);radioCapNode=new AudioWorkletNode(radioCtx,'dadam-pcm');const mute=radioCtx.createGain();mute.gain.value=0;src.connect(radioCapNode);radioCapNode.connect(mute);mute.connect(radioCtx.destination);
+  radioCapNode.port.onmessage=e=>rcapPush(e.data)}catch(e){console.warn('radio caption',e.message)}
+}
+function rcapPush(f){
+ if(!radioEl||radioEl.paused||!nativeStream||(rec&&rec.state!=='inactive'))return; // 녹음 중에는 녹음 쪽 받아쓰기를 쓴다
+ const ratio=radioCtx.sampleRate/RATE, n=Math.floor(f.length/ratio), out=new Int16Array(n);
+ for(let i=0;i<n;i++){const x=i*ratio, j=Math.floor(x), a=f[j]||0, b=f[j+1]??a, v=a+(b-a)*(x-j);out[i]=Math.max(-32768,Math.min(32767,v*32767))}
+ rcap.buf.push(out);rcap.len+=n;if(rcap.len>=RATE*.3&&!rcap.busy)rcapSend();
+}
+async function rcapSend(){
+ const body=join(rcap.buf,rcap.len);rcap.buf=[];rcap.len=0;rcap.busy=true;const reset=rcap.reset;rcap.reset=false;if(reset)rcap.t0=radioEl?.currentTime||0;
+ try{const r=await fetch('asr/stream?sid=radio-caption'+(reset?'&reset=1':''),{method:'POST',body});const d=await r.json();
+  for(const f of d.finals||[])if(f.text){let who='';if(Array.isArray(f.emb)){const nm=diarize(rcap.proj,f.emb,f.text), id=speakerFor(rcap.proj,nm).id;who=rcap.letters[id]||(rcap.letters[id]=String.fromCharCode(65+Object.keys(rcap.letters).length))}else if(rcap.lines.length)who=rcap.lines[rcap.lines.length-1].who;rcap.lines.push({t:f.start,text:f.text,who,k:++rcap.n})}if(rcap.lines.length>300)rcap.lines.splice(0,100);rcap.partial=d.partial||'';rcapRender()}catch(e){}
+ rcap.busy=false;
+}
+function rcapRender(){
+ const recording=rec&&rec.state!=='inactive';rcapPanel.hidden=recording||!(rcap.lines.length||rcap.partial);
+ const L=rcapPanel.querySelector('.ytsList'), stick=L.scrollHeight-L.scrollTop-L.clientHeight<40;L.textContent='';
+ for(const x of rcap.lines.slice(-120)){const row=make('div',undefined,'ytsRow');row.append(make('span',fmt(x.t),'time'));if(x.who)row.append(make('strong',x.who,'speakername answer'));row.append(make('span',x.text,'livetext'));L.append(row)}
+ if(rcap.partial){const row=make('div',undefined,'ytsRow now');row.append(make('span','지금','time'),make('span',rcap.partial,'livetext'));L.append(row)}
+ if(stick)L.scrollTop=L.scrollHeight;
+}
+
+// 정지: 재생을 멈추고 아무것도 선택하지 않은 상태로(녹음 중이면 먼저 중단하라고 알림)
+for(const sec of document.querySelectorAll('section.media'))sec.querySelector('.vStop').onclick=()=>{
+ if(rec&&rec.state!=='inactive'&&recP?.mediaKind===sec.id)return mstatus(sec,'녹음 중입니다. 먼저 중단(STOP)을 누르세요.');
+ if(sec.id==='radio')stopRadio();else sec.querySelector('webview,iframe')?.remove();
+ const box=sec.querySelector('.viewerbox');box.textContent='';box.append(make('p','정지했습니다. 채널이나 링크를 누르면 다시 재생합니다.','viewerempty'));
+ sec.querySelector('.viewerTitle').textContent={radio:'라디오',youtube:'유튜브',webinar:'웹세미나'}[sec.id]+' 바로보기';sec.querySelectorAll('.ch').forEach(b=>b.classList.remove('on'));sec.classList.remove('mini');
+ if(sec.id==='youtube'){yt.vid='';yt.segs=[];yt.w=null;ytPanel.hidden=true}mstatus(sec,'정지했습니다.');syncMini()};
+
+// 바로보기 화면 안의 재생 조절: ❚❚ 멈춤 · ▶ 재생 · ■ 정지 (채널을 고르기 전에는 빈 화면)
+function mediaPause(sec,play){
+ if(sec.id==='radio'){if(!radioEl)return;if(play){radioEl.play().catch(()=>{});radioCtx?.resume()}else radioEl.pause();return}
+ const w=sec.querySelector('webview');if(w)w.executeJavaScript(`document.querySelectorAll('video,audio').forEach(m=>{${play?'m.play()':'m.pause()'}})`).catch(()=>{});
+}
+setInterval(()=>{for(const sec of document.querySelectorAll('section.media')){
+ const box=sec.querySelector('.viewerbox'), has=!!box.querySelector('canvas,webview,iframe');let c=box.querySelector('.vctl');
+ if(!has){c?.remove();continue}
+ if(!c){c=make('div',undefined,'vctl');for(const [t,ti,fn] of [['❚❚','멈춤',()=>mediaPause(sec,false)],['▶','재생',()=>mediaPause(sec,true)],['■','정지',()=>sec.querySelector('.vStop').click()]]){const b=make('button',t);b.type='button';b.title=ti;b.onclick=e=>{e.stopPropagation();fn()};c.append(b)}box.append(c)}
+ if(sec.id==='radio'&&radioEl){c.children[0].classList.toggle('on',!radioEl.paused);c.children[1].classList.toggle('on',radioEl.paused)}
+}},500);
+
+/* ---------- 녹음 중에도 화자 이름·문장 고치기 ---------- */
+function rerenderLive(p){$('live').textContent='';liveRendered=0;renderLive(p);if(current===p&&!$('review').hidden)renderReview()}
+function liveRename(p,seg,el){
+ const sp=p.speakers.find(s=>s.id===seg.speaker);if(!sp)return;
+ const inp=document.createElement('input');inp.className='inlineedit';inp.value=sp.name;el.replaceWith(inp);inp.focus();inp.select();
+ const list=document.createElement('datalist');list.id='spkList';list.replaceChildren(...p.speakers.filter(x=>x!==sp).map(x=>{const o=document.createElement('option');o.value=x.name;return o}));inp.setAttribute('list','spkList');document.body.append(list);
+ const done=ok=>{list.remove();const name=inp.value.trim().slice(0,40);
+  if(ok&&name&&name!==sp.name){const other=p.speakers.find(x=>x!==sp&&x.name===name);
+   if(other){if(!confirm('「'+name+'」(으)로 합칠까요? 이 발언만 바꾸려면 [취소]를 누르세요.')){seg.speaker=other.id}else{for(const g of p.segments)if(g.speaker===sp.id)g.speaker=other.id;other.aiLabels=[...new Set([...(other.aiLabels||[other.name]),...(sp.aiLabels||[sp.name])])];if(p.spkEmb?.[sp.id]){p.spkEmb[other.id]??=p.spkEmb[sp.id];delete p.spkEmb[sp.id]}p.speakers=p.speakers.filter(x=>x!==sp)}}
+   else{sp.aiLabels=[...new Set([...(sp.aiLabels||[]),sp.name])];sp.name=name;if(/^질의|질문/.test(name))sp.role='question';rememberSpeaker(name,sp.role)}
+   save(p).catch(()=>{})}
+  rerenderLive(p)};
+ inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};inp.onblur=()=>done(true);
+}
+function liveEditText(p,seg,el){
+ if(el.isContentEditable)return;el.contentEditable='true';el.focus();
+ const fin=()=>{el.contentEditable='false';const t=el.textContent.trim();if(t&&t!==seg.text){const before=seg.text;seg.text=t;seg.edited=true;save(p).catch(()=>{});learnTerm(before,t)}else el.textContent=seg.text;el.classList.toggle('edited',!!seg.edited)};
+ el.onblur=fin;el.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();el.blur()}if(e.key==='Escape'){el.textContent=seg.text;el.blur()}};
+}
+/* ---------- DADAM Memory: 사용할수록 정확해지게 — 전문용어·교정 이력·화자 정보를 쌓아 다음 회의에 다시 쓴다 ----------
+   - 사용자가 확인한 교정만 자동 적용, AI 추측·숫자·금액 수정은 저장하지 않는다
+   - PC판: 문서\DADAM NOTE\DADAM_MEMORY.md 한 파일에 계속 갱신 / 웹판: 이 브라우저에 저장(내보내기 가능) */
+const DEF_TERMS=`K-IFRS, 일반기업회계기준, 외부감사법, 매출채권, 파생상품, 사용권자산, 이연법인세, 충당부채, 우발부채, 손상차손, RCPS, CB, BW, 전환사채, 신주인수권부사채, TRS, Extended AP, 중요성, 감사조서, 회계추정치, 감사증거, 지적사항, 조치수준, 양정, 과징금, 동기판단, 심사, 감리, 심사감리`;
+const DEF_MEM=()=>({v:1,terms:DEF_TERMS,names:'',fixes:[{from:'전환 사체',to:'전환사채',count:1,ok:true},{from:'충당 부체',to:'충당부채',count:1,ok:true},{from:'심사 관리',to:'심사감리',count:1,ok:true},{from:'알씨피에스',to:'RCPS',count:1,ok:true}],speakers:[],opt:{useFix:true,useTerms:true,autoSave:true,autoLoad:true},updated:''});
+let MEM=DEF_MEM(), TERMS={words:[],fix:[]};
+function rebuildTerms(){const o=MEM.opt||{};const words=o.useTerms!==false?[...String(MEM.terms||'').split(/[,，\n]/),...String(MEM.names||'').split(/[,，\n]/)].map(x=>x.trim()).filter(Boolean):[];
+ TERMS={words:[...new Set(words)],fix:o.useFix!==false?MEM.fixes.filter(f=>f.ok&&f.from&&f.to).map(f=>[f.from,f.to]):[]}}
+const termPrompt=()=>TERMS.words.slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
+function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a))t=t.split(a).join(b);return t}
+function memToMd(m){const rows=m.fixes.map(f=>'| '+f.from+' | '+f.to+' | '+(f.count||1)+'회 | '+(f.ok?'자동 교정':'문맥 참고')+' |').join('\n');
+ return '# DADAM_MEMORY\n\n다담노트가 음성 인식 정확도를 높이려고 쌓는 개인 기억입니다. (API 키·인증정보는 넣지 않습니다)\n마지막 갱신: '+m.updated+'\n\n## 오인식 교정 사전\n| AI 오인식 | 사용자 수정 | 누적 | 다음 회의 활용 |\n|---|---|---|---|\n'+rows
+  +'\n\n## 회계·감사 전문용어\n'+m.terms+'\n\n## 고유명사(회사명·기관명·참석자)\n'+(m.names||'(없음)')+'\n\n## 확인된 화자 정보\n'+(m.speakers.map(x=>'- '+x.name+(x.role==='question'?' (질의)':x.role==='answer'?' (답변)':'')).join('\n')||'(없음)')
+  +'\n\n<!-- 아래는 다담노트가 읽는 자료입니다. 직접 고치지 마세요. -->\n```json\n'+JSON.stringify(m)+'\n```\n'}
+function mdToMem(t){const m=String(t||'').match(/```json\n([\s\S]*?)\n```/);if(!m)return null;try{const o=JSON.parse(m[1]);return o&&Array.isArray(o.fixes)?o:null}catch(e){return null}}
+async function saveMem(){MEM.updated=new Date().toLocaleString('ko-KR');rebuildTerms();await store('settings','put',MEM,'memory').catch(()=>{});
+ if(isApp&&MEM.opt?.autoSave!==false)try{await fetch('memory',{method:'POST',body:memToMd(MEM)})}catch(e){}}
+async function loadMem(){
+ try{const m=await store('settings','get','memory');if(m&&Array.isArray(m.fixes))MEM={...DEF_MEM(),...m,opt:{...DEF_MEM().opt,...(m.opt||{})}}
+  else{const old=await store('settings','get','terms');if(typeof old==='string'){MEM.terms=old.split('\n').filter(l=>!/→|->|=>/.test(l)).join('\n')||DEF_TERMS;for(const l of old.split('\n')){const x=l.split(/\s*(?:→|->|=>)\s*/);if(x.length===2&&x[0].trim()&&x[1].trim()&&!MEM.fixes.some(f=>f.from===x[0].trim()))MEM.fixes.push({from:x[0].trim(),to:x[1].trim(),count:1,ok:true})}}}}catch(e){}
+ if(isApp&&MEM.opt?.autoLoad!==false)try{const r=await (await fetch('memory')).json();const f=mdToMem(r.text);if(f&&(!MEM.updated||(f.updated||'')>=(MEM.updated||'')))MEM={...MEM,...f,opt:{...MEM.opt,...(f.opt||{})}}}catch(e){} // PC를 바꾸거나 다시 설치해도 기억파일로 이어 쓴다
+ rebuildTerms();
+}
+async function loadTerms(){return MEM.terms}
+function learnTerm(before,after){ // 고친 낱말 차이만 본다: 숫자·금액이 들어간 수정, 긴 문장 수정은 이 발언에만 반영
+ if(MEM.opt?.useFix===false)return;
+ const a=before.split(/\s+/), b=after.split(/\s+/);if(Math.abs(a.length-b.length)>2)return;
+ let i=0;while(i<a.length&&a[i]===b[i])i++;let ja=a.length-1, jb=b.length-1;while(ja>=i&&jb>=i&&a[ja]===b[jb]){ja--;jb--}
+ const x=a.slice(i,ja+1).join(' '), y=b.slice(i,jb+1).join(' ');if(!x||!y||x.length>20||y.length>20||/\d/.test(x+y))return;
+ const hit=MEM.fixes.find(f=>f.from===x&&f.to===y);
+ if(hit){hit.count=(hit.count||1)+1;if(!hit.ok&&hit.count>=2)hit.ok=true;saveMem();return} // 같은 수정을 다시 하면 횟수만 올리고, 2번째부터 자동 교정
+ ask('앞으로 「'+x+'」를 「'+y+'」(으)로 자동 교정할까요? (DADAM Memory에 저장 · [나중에]는 이번엔 저장만 하고 같은 수정을 한 번 더 하면 자동 교정)','자동 교정','나중에').then(ok=>{MEM.fixes.push({from:x,to:y,count:1,ok:!!ok});saveMem()});
+}
+function rememberSpeaker(name,role){if(!name||/^(질의자|답변자|발언자|화자)\s*\d*$|미지정|확인필요/.test(name))return;const s=MEM.speakers.find(x=>x.name===name);if(s)s.role=role||s.role;else MEM.speakers.unshift({name,role:role||'other'});MEM.speakers=MEM.speakers.slice(0,50);saveMem()}
+(async()=>{for(let i=0;i<20&&!db;i++)await new Promise(r=>setTimeout(r,300));await loadMem()})();
+function buildMem(host){ // 관리(Admin) 화면 안에 DADAM Memory 편집 화면을 그린다
+ host.replaceChildren();
+ const tabs=make('div',undefined,'memtabs'), pane=make('div',undefined,'mempane');
+ const show2=k=>{tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));pane.replaceChildren(VIEWS[k]())};
+ const ta=(v,rows)=>{const t=document.createElement('textarea');t.rows=rows;t.value=v;return t};
+ let tTerms,tNames;
+ const VIEWS={
+  terms:()=>{tTerms=ta(MEM.terms,4);tNames=ta(MEM.names||'',2);const w=make('div');w.append(make('label','회계·감사 전문용어'),tTerms,make('label','고유명사 (회사명·회계법인·기관·참석자 이름)'),tNames);return w},
+  fixes:()=>{const w=make('div');
+   const tb=make('table',undefined,'memtable');tb.innerHTML='<tr><th>AI 오인식</th><th>사용자 수정</th><th>누적</th><th>활용</th><th></th></tr>';
+   MEM.fixes.forEach((f,i)=>{const tr=document.createElement('tr');const a=document.createElement('input');a.value=f.from;a.onchange=()=>f.from=a.value.trim();const b=document.createElement('input');b.value=f.to;b.onchange=()=>f.to=b.value.trim();
+    const sel=document.createElement('select');sel.innerHTML='<option value="1">자동 교정</option><option value="0">문맥 참고</option>';sel.value=f.ok?'1':'0';sel.onchange=()=>f.ok=sel.value==='1';
+    const del=make('button','✕','chdel');del.type='button';del.onclick=()=>{MEM.fixes.splice(i,1);show2('fixes')};
+    for(const el of [a,b,make('span',(f.count||1)+'회'),sel,del]){const td=document.createElement('td');td.append(el);tr.append(td)}tb.append(tr)});
+   const add=make('button','＋ 교정 추가','outline compact');add.type='button';add.onclick=()=>{MEM.fixes.push({from:'',to:'',count:1,ok:true});show2('fixes')};w.append(tb,add);return w},
+  opt:()=>{const w=make('div');for(const [k,t] of [['useFix','과거 교정 이력 활용'],['useTerms','회계·감사 전문용어·고유명사 활용'],['autoSave','교정·화자 정보를 기억파일에 자동 저장'],['autoLoad','시작할 때 기억파일 자동 불러오기']]){const l=make('label',undefined,'check');const c=document.createElement('input');c.type='checkbox';c.checked=MEM.opt?.[k]!==false;c.onchange=()=>MEM.opt[k]=c.checked;l.append(c,document.createTextNode(' '+t));w.append(l)}
+   w.append(make('p',isApp?'문서\\DADAM NOTE\\DADAM_MEMORY.md':'이 브라우저에 저장','muted'));
+   const ex=make('button','기억파일 내보내기','outline compact'),im=make('button','기억파일 불러오기','outline compact');ex.type=im.type='button';
+   ex.onclick=()=>download(new Blob([memToMd(MEM)],{type:'text/markdown;charset=utf-8'}),'DADAM_MEMORY.md');
+   im.onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='.md,text/markdown';f.onchange=async()=>{const m=mdToMem(await f.files[0].text());if(!m)return alert('다담노트 기억파일이 아닙니다.');MEM={...DEF_MEM(),...m,opt:{...DEF_MEM().opt,...(m.opt||{})}};show2('opt')};f.click()};
+   const r=make('div',undefined,'askrow');r.style.justifyContent='flex-start';r.append(ex,im);w.append(r);return w}};
+ for(const [k,t] of [['terms','전문용어'],['fixes','교정 이력'],['opt','설정·기억파일']]){const b=make('button',t);b.type='button';b.dataset.k=k;b.onclick=()=>{if(tTerms){MEM.terms=tTerms.value;MEM.names=tNames.value}show2(k)};tabs.append(b)}
+ const row=make('div',undefined,'askrow');const c=make('button','닫기','askcancel'),o=make('button','저장','askok');c.type=o.type='button';row.append(c,o);
+ c.textContent='되돌리기';c.onclick=async()=>{await loadMem();buildMem(host)};
+ o.onclick=async()=>{if(tTerms&&tTerms.isConnected){MEM.terms=tTerms.value;MEM.names=tNames.value}MEM.fixes=MEM.fixes.filter(f=>f.from&&f.to);await saveMem();buildMem(host);status('adminStatus','DADAM Memory 저장: 용어 '+TERMS.words.length+'개 · 자동 교정 '+TERMS.fix.length+'개'+(isApp?' · 문서\\DADAM NOTE\\DADAM_MEMORY.md':''))};
+ host.append(make('h2','🧠 DADAM Memory'),tabs,pane,row);show2('terms');
+}
+$('termsBtn').onclick=()=>show('admin');
+/* ---------- 중요 발언 표시: 녹음 중 한 번 눌러 표시, 나중에 그 부분만 모아 듣기 ---------- */
+const MARKS={star:['⭐','중요'],ask:['❓','추가 확인'],check:['⚑','검토'],book:['🔖','북마크']};
+function addMark(type){
+ if(!(rec&&rec.state!=='inactive'&&recP))return status('recordStatus','녹음 중에 누르면 지금 위치를 표시합니다.');
+ const at=Math.max(0,total/recRate-2);(recP.marks??=[]).push({at:Math.round(at*10)/10,type});save(recP).catch(()=>{});renderMarks(recP);
+ const sec=activeMedia();const msg=MARKS[type][0]+' '+MARKS[type][1]+' 표시: '+fmt(at);status('recordStatus',msg);if(sec)mstatus(sec,msg);
+}
+function markBar(){const g=make('span',undefined,'markbar');for(const [k,[ic,t]] of Object.entries(MARKS)){const b=make('button',ic,'markbtn');b.type='button';b.title=t+' 표시 (녹음 중 지금 위치)';b.onclick=()=>addMark(k);g.append(b)}return g}
+$('home').querySelector('.recrow #recordLabel').after(markBar());
+for(const sec of document.querySelectorAll('section.media'))sec.querySelector('.radiorec .rclock').before(markBar());
+function renderMarks(p){
+ let box=$('liveCard').querySelector('.marklist');if(!box){box=make('div',undefined,'marklist');$('live').before(box)}
+ box.replaceChildren(...(p?.marks||[]).map(m=>{const b=make('button',(MARKS[m.type]||MARKS.book)[0]+' '+fmt(m.at),'markchip');b.type='button';b.title=(MARKS[m.type]||MARKS.book)[1]+' · 눌러서 그 부분 듣기';b.onclick=()=>liveSeek(p,m.at);return b}));box.hidden=!box.children.length;
+}
+setInterval(()=>{const p=(rec&&rec.state!=='inactive')?recP:current;renderMarks(p)},1500);
+const _scriptText=scriptText;scriptText=p=>{const m=(p.marks||[]).map(x=>(MARKS[x.type]||MARKS.book)[1]+' '+fmt(x.at)).join(', ');return _scriptText(p)+(m?'\n[표시한 구간] '+m+'\n':'')};
+
+// 관리(Admin) 화면: 설정 + DADAM Memory를 한곳에서 저장·갱신
+(()=>{const st=document.querySelector('details.settings');if(st){st.open=true;$('admin').querySelector('.adminSettings').append(st)}})();
+new MutationObserver(()=>{if(!$('admin').hidden)buildMem($('admin').querySelector('.adminMem'))}).observe($('admin'),{attributes:true,attributeFilter:['hidden']});
+
+// 음성 파일 폴더(회사 폴더 등): 「+ 파일」이 이 폴더부터 열린다
+$('audioDirBtn').onclick=async()=>{if(!window.showDirectoryPicker)return;try{const d=await showDirectoryPicker({id:'dadam-audio-dir',mode:'read'});await store('settings','put',d,'audioDir');$('audioDir').value=d.name}catch(e){}};
+(async()=>{for(let i=0;i<20&&!db;i++)await new Promise(r=>setTimeout(r,300));try{const d=await store('settings','get','audioDir');if(d)$('audioDir').value=d.name}catch(e){}})();
