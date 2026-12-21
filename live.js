@@ -77,12 +77,13 @@ function addSegments(p,segs,offset,dur){
    who=Array.isArray(x.emb)?diarize(p,x.emb,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
   }
   const seg={id:uid(),speaker:speakerFor(p,who).id,start:Math.round(start*10)/10,text,original:text};
+  if(Number.isFinite(x.lp))seg.lp=x.lp; // 인식 확신도(낮을수록 [확인 필요])
   if(Number.isFinite(e)&&offset+e>start)seg.end=Math.round(Math.min(offset+dur,offset+e)*10)/10;
   // 같은 화자의 말은 다음 화자가 나올 때까지 한 블록으로 이어 적는다. (화자 구분이 없는 로컬 인식은 2.5초 이상 쉬면 새 블록)
   const prev=p.segments[p.segments.length-1], sp=p.speakers.find(s=>s.id===seg.speaker);
   const gap=prev?seg.start-(prev.end??prev.start):Infinity;
   if(prev&&prev.speaker===seg.speaker&&sp.name!=='확인필요'&&prev.text===prev.original&&!(p.pauses||[]).some(x=>x.at>prev.start&&x.at<=seg.start+.06)&&gap<2.5&&seg.start-prev.start<30){ /* 한 블록은 30초 이내: 재생하며 따라 읽기 쉽게 */
-   prev.text+=' '+text;prev.original=prev.text;if(seg.end)prev.end=seg.end;else delete prev.end;
+   prev.text+=' '+text;prev.original=prev.text;if(Number.isFinite(seg.lp))prev.lp=Math.min(prev.lp??0,seg.lp);if(seg.end)prev.end=seg.end;else delete prev.end;
   }else p.segments.push(seg);
  }
 }
@@ -171,13 +172,13 @@ async function prepareLocal(){
  localOk=true;warmLocal().catch(()=>{});
 }
 let asrChain=Promise.resolve(), nativeAsr=null; // nativeAsr: PC 설치판의 로컬 엔진 상태 {ready,need}. 웹에서는 null.
-function localAsr(audio,statusId,model='small'){const run=()=>localAsrRaw(audio,statusId,model), p=asrChain.then(run,run);asrChain=p.catch(()=>{});return p}
-async function localAsrRaw(audio,statusId,model){
+function localAsr(audio,statusId,model='small',batch=false){if(batch&&nativeAsr?.ready)return localAsrRaw(audio,statusId,model,batch); /* 파일 변환 조각은 순서 대기 없이 동시에 보낸다 */const run=()=>localAsrRaw(audio,statusId,model,batch), p=asrChain.then(run,run);asrChain=p.catch(()=>{});return p}
+async function localAsrRaw(audio,statusId,model,batch){
  if(nativeAsr?.ready){ // PC에 설치된 엔진(faster-whisper)으로 인식 — 브라우저 내장 방식보다 훨씬 빠르다
   const pcm=new Int16Array(audio.length);for(let i=0;i<audio.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,audio[i]*32768));
-  const r=await fetch('asr?model='+model+(termPrompt()?'&prompt='+encodeURIComponent(termPrompt()):''),{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
+  const r=await fetch('asr?model='+model+(batch?'&batch=1':'')+(window.DADAM_LANG&&window.DADAM_LANG!=='ko'?'&lang='+window.DADAM_LANG:'')+(termPrompt()&&!(window.DADAM_LANG&&window.DADAM_LANG!=='ko')?'&prompt='+encodeURIComponent(termPrompt()):''),{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error('로컬 AI 처리 실패: '+(d.error||r.status));
-  return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text,emb:x.emb||null,diar:true}))};
+  return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text,lp:x.lp,emb:x.emb||null,diar:true}))};
  }
  if(warming)await warming.catch(()=>{});
  const w=getWorker();
@@ -202,10 +203,10 @@ function cleanLocal(segs){
 // 녹음 중 구간 인식에 쓸 로컬 모델: CPU 코어가 적은 PC는 실시간을 따라가도록 가벼운 모델(base), 그 외는 small.
 // 녹음이 끝난 뒤의 「원본 기반 AI 재검토」는 항상 small로 다시 정밀하게 인식한다.
 const LIVE_LOCAL_MODEL=(navigator.hardwareConcurrency||4)>4?'small':'base';
-async function transcribePcm(pcm,rate,provider,p,statusId,model='small'){
+async function transcribePcm(pcm,rate,provider,p,statusId,model='small',batch=false){
  if(rms(pcm)<20)return {segments:[]}; // 사실상 무음일 때만 건너뜀 (작은 목소리는 그대로 인식)
  if(provider==='gemini')return geminiChunk(wavBlob([pcm],rate),p);
- return {segments:cleanLocal((await localAsr(await toF32(pcm,rate),statusId,model)).segments)};
+ return {segments:cleanLocal((await localAsr(await toF32(pcm,rate),statusId,model,batch)).segments)};
 }
 async function geminiReady(message,ok,cancel){
  if(!$('geminiKey').value.trim()){openGeminiDialog();throw new Error('Gemini API 키를 연결하거나 로컬 AI를 선택하세요.')}
@@ -219,8 +220,8 @@ async function localReady(extra=''){
 }
 
 /* ---------- 저장된 원본 전체 전사 (불러온 파일 · 재시도 · 재검토) ---------- */
-function cutPoint(pcm,from){ // 구간 끝 15초 안에서 가장 조용한 지점
- const end=Math.min(pcm.length,from+FULL_SEC*RATE);if(end===pcm.length)return end;
+function cutPoint(pcm,from,sec=FULL_SEC){ // 구간 끝 15초 안에서 가장 조용한 지점
+ const end=Math.min(pcm.length,from+sec*RATE);if(end===pcm.length)return end;
  let best=end,low=Infinity;for(let s=end-15*RATE;s+4000<=end;s+=4000){const e=rms(pcm,s,s+4000);if(e<low){low=e;best=s+2000}}
  return best;
 }
@@ -235,12 +236,25 @@ async function transcribeAll(p,provider,statusId){
   pcm=new Int16Array(await r.arrayBuffer());if(!pcm.length)throw new Error('음성을 찾지 못했습니다.')}
  if(provider==='gemini'&&pcm.length/RATE>600&&nativeAsr?.ready){provider='local';status(statusId,'10분 넘는 음성은 API 키를 쓰지 않고 로컬 AI로 받아씁니다.')} // 길이를 안 뒤 한 번 더 확인
  const t={speakers:[],segments:[],blob:p.blob,title:p.title,id:p.id};let fails=0;$('live').textContent='';liveRendered=0;
- for(let from=0;from<pcm.length;){
-  const to=cutPoint(pcm,from), a=from/RATE, b=to/RATE;
-  status(statusId,'스크립트 생성 중… '+fmt(a)+' / '+fmt(pcm.length/RATE)+(provider==='local'?' (내 기기에서 처리)':''));
-  try{addSegments(t,(await transcribePcm(pcm.subarray(from,to),RATE,provider,t,statusId)).segments,a,b-a);fails=0}
+ if(provider==='local'){ // 로컬: 말이 끊기는 곳에서 미리 나눠 3조각씩 동시에 처리하고, 앞 조각부터 순서대로 화면에 쌓는다
+  const parts=[];for(let from=0;from<pcm.length;){const to=cutPoint(pcm,from,60);parts.push([from,to]);from=to}
+  const res=new Array(parts.length);let next=0,shown=0,done=0;const total=pcm.length/RATE,t0=Date.now();
+  const flush=()=>{while(shown<parts.length&&res[shown]){const [f,to]=parts[shown],r=res[shown];if(r.err)gapNote(t,f/RATE,to/RATE,r.err);else addSegments(t,r.segs,f/RATE,(to-f)/RATE);shown++}
+   if(current===p){$('live').textContent='';liveRendered=0;renderLive(t)}};
+  const work=async()=>{while(next<parts.length){const i=next++,[f,to]=parts[i];
+    try{res[i]={segs:(await transcribePcm(pcm.subarray(f,to),RATE,'local',t,statusId,'small',true)).segments}}catch(e){res[i]={err:e.message}}
+    done++;if(current!==p)return;flush();const el=(Date.now()-t0)/1000,left=el/done*(parts.length-done);
+    status(statusId,'스크립트 생성 중… '+done+'/'+parts.length+' 조각 · 남은 시간 약 '+fmt(left)+' (내 기기에서 동시 처리)')}};
+  status(statusId,'스크립트 생성 중… 0/'+parts.length+' 조각 (전체 '+fmt(total)+')');
+  await Promise.all([work(),work(),work()]);
+  if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
+  if(res.every(r=>r.err))throw new Error(res[0].err);
+ } else for(let from=0;from<pcm.length;){
+  const to=cutPoint(pcm,from,FULL_SEC), a=from/RATE, b=to/RATE;
+  status(statusId,'스크립트 생성 중… '+fmt(a)+' / '+fmt(pcm.length/RATE));
+  try{addSegments(t,(await transcribePcm(pcm.subarray(from,to),RATE,provider,t,statusId,'small',true)).segments,a,b-a);fails=0}
   catch(e){gapNote(t,a,b,e.message);if(++fails>=3||from===0)throw new Error(e.message+(t.segments.length>1?' · 연속 오류로 중단했습니다.':''))}
-  if(current===p){$('live').textContent='';liveRendered=0;renderLive(t)} // 불러온 파일도 처리되는 대로 녹음 화면에 바로 보여 준다
+  if(current===p){$('live').textContent='';liveRendered=0;renderLive(t)}
   if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
   from=to;
  }
@@ -820,7 +834,7 @@ function openSite(kind,url,name,btn){
   const kind=sec.id;
   sec.querySelector('.vFull').onclick=()=>{const b=sec.querySelector('.viewerbox');(document.fullscreenElement?document.exitFullscreen():b.requestFullscreen()).catch(()=>{})};
   sec.querySelector('.vOpen').onclick=()=>{const w=sec.querySelector('webview');const u=kind==='radio'?radioPage:(w?w.getURL():siteUrl[kind]);if(u)window.open(u,'_blank');else mstatus(sec,'먼저 채널이나 링크를 여세요.')};
-  sec.querySelector('.mStart').onclick=()=>{if(!$('title').value.trim())$('title').value=sec.querySelector('.viewerTitle').textContent+' 녹음';$('start').click()};
+  sec.querySelector('.mStart').onclick=async()=>{if(!(rec&&rec.state!=='inactive')&&!await mediaNotice())return;if(!$('title').value.trim())$('title').value=sec.querySelector('.viewerTitle').textContent+' 녹음';$('start').click()};
   sec.querySelector('.mPause').onclick=()=>$('pause').click();sec.querySelector('.mStop').onclick=()=>$('stop').click();sec.querySelector('.mSave').onclick=async()=>{ // 녹음 파일(wav)과 스크립트(txt)를 문서\DADAM NOTE 폴더에 다시 저장
    if(rec&&rec.state!=='inactive')return mstatus(sec,'녹음 중에는 중단(STOP)을 누르면 자동으로 저장됩니다.');
    const p=current;if(!p)return mstatus(sec,'저장할 녹음이 없습니다.');if(!p.mediaKind)p.mediaKind=kind;
@@ -851,6 +865,12 @@ setInterval(()=>{const sec=activeMedia();if(sec&&sec.id!=='radio'&&sec.querySele
 
 // 녹음 파일 따로 저장: PC판은 문서\DADAM NOTE\(라디오|유튜브|웹세미나) 폴더, 웹판은 내려받기
 const MEDIA_LABEL={radio:'라디오',youtube:'유튜브',webinar:'웹세미나'};
+const MEDIA_NOTE='개인 이용 목적으로만 사용할 수 있습니다 (사적 및 영리적 무단 배포는 허용하지 않음)';
+async function mediaNotice(){ // 라디오·유튜브·웹세미나 녹음/스크립트 저장 전 한 번 동의를 받는다
+ try{if(localStorage.getItem('dadamMediaNotice')==='1')return true}catch{}
+ const ok=await ask('방송·영상의 녹음과 스크립트는 '+MEDIA_NOTE.replace('개인 이용 목적으로만 사용할 수 있습니다','개인 이용 목적으로만 사용할 수 있습니다.')+'\n\n권리자의 허락 없이 공유·배포하거나 업무 자료로 외부에 제공하지 마세요. 동의하면 다음부터 이 안내를 띄우지 않습니다.','동의하고 계속','취소');
+ if(ok)try{localStorage.setItem('dadamMediaNotice','1')}catch{}
+ return ok}
 async function exportMedia(p,blob,ext){
  const d=new Date(p.created), pad=n=>String(n).padStart(2,'0');
  const name=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'_'+safeName(p.title)+'.'+ext;
@@ -1018,8 +1038,8 @@ function ytProject(){
  const p=newProject(new Blob([],{type:'audio/wav'}),'youtube_'+yt.vid+'.txt',yt.segs.length?yt.segs[yt.segs.length-1].start:0);
  p.title=(yt.title||'유튜브 '+yt.vid).slice(0,80);p.mediaKind='youtube';p.noAudio=true;p.size=0;p.url='https://www.youtube.com/watch?v='+yt.vid;p.speakers=[];
  p.segments=yt.segs.map(g=>{const sp=speakerFor(p,g.speaker||'화자 미지정');return {id:uid(),speaker:sp.id,start:Math.round(g.start*10)/10,text:g.text,original:g.text}});return p}
-ytPanel.querySelector('.ytsSave').onclick=async()=>{if(!yt.segs.length)return ytInfo('저장할 스크립트가 없습니다.');const p=ytProject();await save(p);await history();await exportMedia(p,new Blob(['\ufeff'+p.url+'\n'+scriptText(p)],{type:'text/plain;charset=utf-8'}),'txt');ytInfo('다담노트 회의 목록에 저장했습니다 (스크립트 검토에서 열 수 있습니다).')};
-ytPanel.querySelector('.ytsTxt').onclick=()=>{if(!yt.segs.length)return ytInfo('저장할 스크립트가 없습니다.');const p=ytProject();download(new Blob(['\ufeff'+p.url+'\n'+scriptText(p)],{type:'text/plain;charset=utf-8'}),safeName(p.title)+'_script.txt')};
+ytPanel.querySelector('.ytsSave').onclick=async()=>{if(!yt.segs.length)return ytInfo('저장할 스크립트가 없습니다.');if(!await mediaNotice())return;const p=ytProject();await save(p);await history();await exportMedia(p,new Blob(['\ufeff'+p.url+'\n'+scriptText(p)],{type:'text/plain;charset=utf-8'}),'txt');ytInfo('다담노트 회의 목록에 저장했습니다 (스크립트 검토에서 열 수 있습니다).')};
+ytPanel.querySelector('.ytsTxt').onclick=async()=>{if(!yt.segs.length)return ytInfo('저장할 스크립트가 없습니다.');if(!await mediaNotice())return;const p=ytProject();download(new Blob(['\ufeff'+p.url+'\n'+scriptText(p)],{type:'text/plain;charset=utf-8'}),safeName(p.title)+'_script.txt')};
 
 /* ---------- 라디오 실시간 자막: 녹음하지 않아도 채널을 누르면 바로 자막(PC판) ---------- */
 const rcap={lines:[],partial:'',buf:[],len:0,busy:false,reset:true,t0:0,n:0,proj:{speakers:[],segments:[],spkEmb:{}},letters:{}};
@@ -1161,6 +1181,7 @@ function addMark(type){
 function markBar(){const g=make('span',undefined,'markbar');for(const [k,[ic,t]] of Object.entries(MARKS)){const b=make('button',ic,'markbtn');b.type='button';b.title=t+' 표시 (녹음 중 지금 위치)';b.onclick=()=>addMark(k);g.append(b)}return g}
 $('home').querySelector('.recrow #recordLabel').after(markBar());
 for(const sec of document.querySelectorAll('section.media'))sec.querySelector('.radiorec .rclock').before(markBar());
+for(const sec of document.querySelectorAll('section.media')){const n=document.createElement('p');n.className='mnotice';n.textContent='ⓘ '+MEDIA_NOTE;sec.querySelector('.radiorec').after(n)} // 녹음 바 아래 상시 안내
 function renderMarks(p){
  let box=$('liveCard').querySelector('.marklist');if(!box){box=make('div',undefined,'marklist');$('live').before(box)}
  box.replaceChildren(...(p?.marks||[]).map(m=>{const b=make('button',(MARKS[m.type]||MARKS.book)[0]+' '+fmt(m.at),'markchip');b.type='button';b.title=(MARKS[m.type]||MARKS.book)[1]+' · 눌러서 그 부분 듣기';b.onclick=()=>liveSeek(p,m.at);return b}));box.hidden=!box.children.length;
