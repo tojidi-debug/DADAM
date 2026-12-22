@@ -491,6 +491,17 @@ async function interimPass(){
  }catch(e){interimSlow=2}
  finally{interimBusy=false}
 }
+// 녹음 중 밀려서 건너뛴 구간을 녹음이 끝난 뒤 차례로 받아써 제자리에 넣는다
+async function fillLater(p){
+ const L=p._later||[];delete p._later;let i=0;
+ for(const j of L){i++;liveInfo('밀린 구간 받아쓰는 중… '+i+'/'+L.length);
+  const k=p.segments.findIndex(s=>s.text===j.mark);if(k<0)continue;
+  const tmp={...p,segments:[]};
+  try{addSegments(tmp,(await transcribePcm(j.pcm,recRate,'local',p,'liveStatus',LIVE_LOCAL_MODEL)).segments,j.offset,j.dur)}catch(e){tmp.segments=[];p.segments[k].text='['+fmt(j.offset)+'~'+fmt(j.offset+j.dur)+' 구간 변환 실패: '+e.message+' — 「원본 기반 AI 재검토」를 실행하세요.]';continue}
+  p.segments.splice(k,1,...tmp.segments);await save(p).catch(()=>{});
+ }
+ if(L.length){liveRendered=0;$('live').replaceChildren();renderLive(p)}
+}
 function cutLive(end=false){
  // 웹 즉시 받아쓰기: 말하는 중인 문장(nsPartial)은 끊지 않고 다음 구간으로 이어간다 → 문장 끝이 잘리지 않는다
  const keep=!end&&!nativeAsr&&wasmReady&&liveProvider==='local';
@@ -498,8 +509,13 @@ function cutLive(end=false){
  pendingJobs.push(job);interimText='';interimGen++;interimAt=0;
  draining=draining.then(async()=>{
   const dur=job.pcm.length/recRate;let note='';
-  if(liveFail<3){
-   liveInfo('구간 인식 중…');
+  const lag=liveStart/recRate-(job.offset+dur); // 이 구간 뒤에 아직 처리 못 한 녹음(초)
+  if(liveFail<3&&!end&&!nativeAsr&&liveProvider==='local'&&!wasmReady&&rec?.state==='recording'&&lag>40){ // 웹판 기기(휴대폰 등)가 실시간을 못 따라가면: 이 구간은 건너뛰고 녹음을 마친 뒤 채운다
+   const mark='['+fmt(job.offset)+'~'+fmt(job.offset+dur)+' 대기: 기기 처리가 밀려 녹음을 마치면 이어서 받아씁니다]';
+   addSegments(job.p,[{speaker:'확인필요',start:0,end:dur,text:mark}],job.offset,dur);(job.p._later||(job.p._later=[])).push({pcm:job.pcm,offset:job.offset,dur,mark});
+   await save(job.p).catch(()=>{});renderLive(job.p);note='기기 처리가 '+Math.round(lag)+'초 밀려 일부 구간은 녹음 후 채웁니다';
+  }else if(liveFail<3){
+   liveInfo('구간 인식 중… '+(lag>15?'(처리 '+Math.round(lag)+'초 밀림)':''));
    try{const before=job.p.segments.length;addSegments(job.p,(!nativeAsr&&wasmReady&&liveProvider==='local')?(job.interim?[{start:0,end:dur,text:job.interim}]:[]):(await transcribePcm(job.pcm,recRate,liveProvider,job.p,'liveStatus',LIVE_LOCAL_MODEL)).segments,job.offset,dur);liveFail=0;note=job.p.segments.length>before?'':'방금 구간에서 인식된 발언 없음 (입력 음량 '+Math.round(rms(job.pcm))+')'}
    catch(e){gapNote(job.p,job.offset,job.offset+dur,e.message);if(++liveFail>=3)liveOn=false}
    await save(job.p).catch(()=>{});renderLive(job.p);updateConvertAction();
@@ -634,7 +650,7 @@ $('stop').onclick=async()=>{
   status('recordStatus',p.relativePath?'원본 저장 완료: '+p.relativePath:'브라우저 원본 저장 완료. 필요시 다운로드하세요.');
   // 2) 스크립트
   if(liveStarted){
-   liveInfo('남은 구간 처리 중…');await draining;interimGen++;interimText='';pendingJobs=[];streamClose();nsStart();showInterim();await save(p);writeScript(p);
+   liveInfo('남은 구간 처리 중…');await draining;await fillLater(p);interimGen++;interimText='';pendingJobs=[];streamClose();nsStart();showInterim();await save(p);writeScript(p);
    if(p.mediaKind&&p.segments.length)await exportMedia(p,new Blob(['\ufeff'+scriptText(p)],{type:'text/plain;charset=utf-8'}),'txt');
    if(p.textOnly){await store('audio','delete',p.id).catch(()=>{});p.blob=new Blob([],{type:'audio/wav'});p.size=0;p.noAudio=true;await save(p);await history();if(p.mediaKind)mstatus($(p.mediaKind),'받아쓰기만 저장했습니다 (녹음 파일은 지웠습니다).')} // 받아쓰기만: 스크립트만 남긴다
    if(p.segments.length){status('jobStatus','실시간 초안 완료. 원본과 대조해 주세요. 더 정밀한 결과는 「원본 기반 AI 재검토」를 실행하세요.');if(current===p&&!p.mediaKind)show('review')}
