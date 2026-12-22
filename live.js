@@ -953,13 +953,14 @@ async function mediaNotice(){ // 라디오·유튜브·웹세미나 녹음/스�
  if(ok)try{localStorage.setItem('dadamMediaNotice','1')}catch{}
  return ok}
 async function exportMedia(p,blob,ext){
+ if(ext==='wav'&&typeof recFmt==='function'&&recFmt()==='mp3'&&blob?.size>44)try{const buf=await blob.arrayBuffer();blob=await toMp3(buf.slice(44,44+((buf.byteLength-44)&~1)),new DataView(buf).getUint32(24,true)||RATE);ext='mp3'}catch(e){} // 설정이 MP3면 줄여서 저장
  const d=new Date(p.created), pad=n=>String(n).padStart(2,'0');
  const name=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'_'+safeName(p.title)+'.'+ext;
  const sec=$(p.mediaKind);
  try{
   if(isApp){const r=await fetch('save?kind='+encodeURIComponent(p.mediaKind)+'&name='+encodeURIComponent(name),{method:'POST',body:blob});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
-   const msg=(ext==='wav'?'녹음 파일':'스크립트')+' 저장: '+j.path;if(sec)mstatus(sec,msg);status('recordStatus',msg)}
-  else{download(blob,name);if(sec)mstatus(sec,(ext==='wav'?'녹음 파일':'스크립트')+'을 내려받았습니다: '+name)}
+   const msg=(/wav|mp3/.test(ext)?'녹음 파일':'스크립트')+' 저장: '+j.path;if(sec)mstatus(sec,msg);status('recordStatus',msg)}
+  else{download(blob,name);if(sec)mstatus(sec,(/wav|mp3/.test(ext)?'녹음 파일':'스크립트')+'을 내려받았습니다: '+name)}
  }catch(e){if(sec)mstatus(sec,'파일 저장 실패: '+e.message+' · 「녹음 및 변환」 목록의 원본은 남아 있습니다.')}
 }
 

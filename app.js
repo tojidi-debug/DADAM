@@ -112,7 +112,7 @@ rememberLabel.after(vaultInfo);
 const hint=$('geminiKey').parentElement.querySelector('.hint');
 if(hint)hint.textContent='Google 로그인으로 키가 자동 발급되지는 않습니다. 각 사용자 API 사용량과 비용은 본인 Google Cloud 프로젝트에 적용됩니다. 키 기억을 선택하면 현재 브라우저의 암호화 저장소와 지정한 폴더의 암호화 설정 파일을 사용합니다. 동일 브라우저 프로필 및 이 사이트의 코드가 키를 사용할 수 있으므로 운영용 중요 키 또는 공용 PC에는 저장하지 마세요. 기밀 회의 외부 전송은 금지합니다.';
 const keyLabel=document.querySelector('label[for=geminiKey]');if(keyLabel)keyLabel.textContent='② 내 API 키';
-document.querySelector('footer').textContent='다담노트 · DADAM Note v0.4.1 테스트 버전';
+document.querySelector('footer').textContent='다담노트 · DADAM Note v0.4.2 테스트 버전';
 const configName=()=> 'DADAM_AI_SETTINGS_'+deviceId+'.json';
 async function writeSettingsFile(){
  if(!folder||!db||!deviceId)return '브라우저에 저장됨';

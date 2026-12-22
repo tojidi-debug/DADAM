@@ -79,9 +79,14 @@ function partBase(p){
  if(p.partBase)return p.partBase;const d=new Date(p.created),pad=n=>String(n).padStart(2,'0');
  return p.partBase=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'_'+safeName(p.title);
 }
+// 녹음 파일 형식: MP3(작게, 기본 · 1시간 약 29MB) / WAV(원음 · 1시간 약 115MB). 받아쓰기·정밀 변환은 앱 안의 원음으로 하므로 정확도는 같다
+const recFmt=()=>lsGet('dadamRecFmt','mp3');
+function toMp3(buf,rate){return new Promise((res,rej)=>{const w=new Worker('lame/mp3-worker.js');w.onmessage=e=>{w.terminate();e.data.blob?res(e.data.blob):rej(new Error(e.data.error||'mp3'))};w.onerror=e=>{w.terminate();rej(new Error(e.message||'mp3'))};w.postMessage({pcm:buf,rate,kbps:64},[buf])})}
 async function savePart(p,k,blob){ // blob: 소리 데이터만(머리말 없음)
- const name=partBase(p)+(k?'('+k+')':'')+'.wav', kind=p.mediaKind||'record';
- const r=await fetch('save?kind='+kind+'&name='+encodeURIComponent(name),{method:'POST',body:new Blob([wavHead(blob.size,p.rate||RATE),blob],{type:'audio/wav'})});
+ let ext='wav',body=new Blob([wavHead(blob.size,p.rate||RATE),blob],{type:'audio/wav'});
+ if(recFmt()==='mp3'){try{body=await toMp3(await blob.arrayBuffer(),p.rate||RATE);ext='mp3'}catch(e){console.warn('mp3',e.message)}} // 실패하면 원음(wav)으로
+ const name=partBase(p)+(k?'('+k+')':'')+'.'+ext, kind=p.mediaKind||'record';
+ const r=await fetch('save?kind='+kind+'&name='+encodeURIComponent(name),{method:'POST',body});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);
  (p.partFiles??=[]).push(j.path);return j.path;
 }
@@ -755,7 +760,7 @@ async function importScript(f){
   await $('scriptFile').onchange({target:{files:[new File([JSON.stringify(d)],(d.title||'script')+'.json',{type:'application/json'})],value:''}});
  }catch(e){notice('불러오기 실패: '+e.message)}
 }
-$('importBtn').title='음성 파일 또는 스크립트 파일(json·txt) 불러오기';
+$('importBtn').title='음성·영상·스크립트 파일 불러오기 (여러 개 선택 가능 · 화면에 끌어다 놓아도 됨)';
 $('importBtn').onclick=async()=>{
  if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
  if(!window.showOpenFilePicker)return $('file').click();
@@ -1344,4 +1349,64 @@ for(const sec of document.querySelectorAll('section.media')){
   if(sec.hidden||!navigator.clipboard?.readText)return;
   try{const t=await navigator.clipboard.readText();if(play(t))mstatus(sec,'복사한 영상을 바로보기 화면에서 재생합니다.')}catch(e){}
  });
+})();
+
+/* ---------- 45. v0.4.2: 녹음 MP3 저장 · 여러 파일 한꺼번에 받아쓰기 · DADAM Memory 위치(공통 메모리 폴더) ---------- */
+(()=>{
+ const grid=document.querySelector('.setgrid');
+ // 녹음 파일 형식
+ if(grid){const cell=make('div',undefined,'setcell');const lb=make('label','녹음 파일','sl');lb.htmlFor='recFmt';cell.append(lb);
+  const sel=document.createElement('select');sel.id='recFmt';sel.title='저장·내려받는 녹음 파일 형식 (받아쓰기 정확도와는 상관없음)';
+  for(const [v,t] of [['mp3','MP3 (작게)'],['wav','WAV (원음)']]){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o)}
+  sel.value=recFmt();sel.onchange=()=>lsSet('dadamRecFmt',sel.value);cell.append(sel);grid.append(cell)}
+ // 원본 내려받기: MP3 설정이면 줄여서 (wav 원본인 경우만)
+ const _da=downloadAudio;
+ downloadAudio=async()=>{if(!current)return notice('음성 원본을 먼저 선택하세요.');
+  const b=current.blob;if(recFmt()!=='mp3'||!b||!/\.wav$/i.test(current.name||'')&&b.type!=='audio/wav')return _da();
+  try{notice('MP3로 줄이는 중…');const buf=await b.arrayBuffer(),dv=new DataView(buf);let rate=16000,off=44;
+   if(String.fromCharCode(...new Uint8Array(buf,0,4))==='RIFF'){rate=dv.getUint32(24,true);for(let i=12;i<Math.min(buf.byteLength,4096)-8;){const id=String.fromCharCode(...new Uint8Array(buf,i,4)),sz=dv.getUint32(i+4,true);if(id==='data'){off=i+8;break}i+=8+sz}}
+   const mp3=await toMp3(buf.slice(off,off+((buf.byteLength-off)&~1)),rate);download(mp3,String(current.name).replace(/\.\w+$/,'')+'.mp3');notice('MP3로 내려받았습니다.')}
+  catch(e){notice('MP3 변환 실패: '+e.message+' · 원음(wav)으로 내려받습니다.');_da()}};
+ // 여러 파일 한꺼번에: 화면에 파일을 끌어다 놓거나, 불러오기 창에서 여러 개 고르면 차례로 받아쓴다
+ const queue=[];let running=false;
+ async function runQueue(){if(running)return;running=true;
+  while(queue.length){const it=queue.shift();if(rec&&rec.state!=='inactive')break;
+   try{status('recordStatus','여러 파일 받아쓰기 · 남은 '+(queue.length+1)+'개 · '+it.name);
+    if(isScriptFile(it.file)){await importScript(it.file);continue}
+    if(it.path){current=newProject(it.file,it.name,0);current.localPath=it.path;current.linked=true;await save();activate();await history()}
+    else await addAudio(it.file,it.name,0,it.handle||null);
+    window.dadamAutoReplace=true;try{await runAI('transcribe',$('convert'),'jobStatus')}finally{window.dadamAutoReplace=false}
+   }catch(e){status('recordStatus','건너뜀: '+it.name+' — '+e.message)}}
+  running=false;status('recordStatus','여러 파일 받아쓰기 끝 · 「최근 회의 기록」에서 하나씩 확인하세요.')}
+ window.dadamQueue=items=>{queue.push(...items);runQueue()};
+ const AUD=/\.(mp3|m4a|wav|wma|aac|flac|ogg|amr|webm|mp4|mov|mkv|3gp|json|txt)$/i;
+ addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files'))e.preventDefault()});
+ addEventListener('drop',async e=>{const fs=[...(e.dataTransfer?.files||[])].filter(f=>AUD.test(f.name));if(!fs.length)return;
+  if(e.target.closest?.('.viewerbox'))return;e.preventDefault();
+  if(audioBusy||saving||(rec&&rec.state!=='inactive'))return notice('녹음·처리 중에는 파일을 넣을 수 없습니다.');
+  show('home');window.dadamQueue(fs.map(f=>({file:f,name:f.name})))});
+ // 불러오기 창: 여러 개 고르기
+ if(isApp){
+  const one=$('importBtn').onclick;
+  $('importBtn').onclick=async()=>{
+   if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
+   let r;try{r=await (await fetch('pick?multi=1')).json()}catch(e){return one()}
+   if(!r||r.canceled)return;if(r.error)return status('recordStatus',r.error);
+   const list=r.files||(r.path?[r]:[]);const items=[];
+   for(const x of list){try{const blob=await (await fetch('file?path='+encodeURIComponent(x.path))).blob();items.push({file:new File([blob],x.name),name:x.name,path:x.path})}catch(e){}}
+   if(items.length)window.dadamQueue(items)};
+ }else if(window.showOpenFilePicker){
+  $('importBtn').onclick=async()=>{
+   if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
+   let hs;try{const dir=await store('settings','get','audioDir').catch(()=>null);hs=await showOpenFilePicker({id:'dadam-audio',multiple:true,...(dir?{startIn:dir}:{}),types:[{description:'음성·영상·스크립트 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.aac','.flac','.ogg','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp'],'application/json':['.json'],'text/plain':['.txt']}}]})}catch(e){return}
+   const items=[];for(const h of hs){const f=await h.getFile();items.push({file:f,name:f.name,handle:h})}
+   window.dadamQueue(items)};
+ }
+ // DADAM Memory 위치(PC판): 여러 AI가 함께 보는 공통 메모리 폴더(예: Google Drive 동기화 폴더)로 바꿀 수 있다
+ if(isApp&&grid){const cell=make('div',undefined,'setcell');cell.append(make('span','메모리 위치','sl'));
+  const btn=make('button','폴더 선택','compact outline');btn.type='button';const info=make('span','','memwhere');info.style.cssText='font-size:11px;color:#667;margin-left:6px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle';
+  const show=()=>fetch('memory').then(r=>r.json()).then(j=>{info.textContent=j.path||'';info.title=j.path||''}).catch(()=>{});
+  btn.title='DADAM_MEMORY.md(전문용어·교정 이력)를 둘 폴더. 다른 AI와 같이 쓰는 공통 메모리 폴더를 고르면 같은 용어 사전을 함께 씁니다. 조사자료는 넣지 마세요.';
+  btn.onclick=async()=>{try{const j=await (await fetch('memdir',{method:'POST'})).json();if(j.path){const m=await (await fetch('memory')).json().catch(()=>({}));if(m.text)await loadMem();else await saveMem();show();notice('메모리 위치: '+j.path+(m.text?' (그 폴더의 메모리를 불러왔습니다)':' (지금 메모리를 그 폴더에 저장했습니다)'))}}catch(e){notice('폴더를 바꾸지 못했습니다.')}};
+  cell.append(btn,info);grid.append(cell);show()}
 })();
