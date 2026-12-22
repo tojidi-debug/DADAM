@@ -559,7 +559,7 @@ $('start').onclick=async()=>{
   const source=media?'pc':$('recSource').value, useMic=source!=='pc', usePc=source!=='mic', tracks=[];let micStream=null, pcStream=null;
   if(usePc&&media?.id==='radio'&&radioCap()){pcStream=radioCap();tracks.push(...pcStream.getAudioTracks())} // 라디오: 재생 중인 소리를 그대로 받는다(다른 PC 소리 섞이지 않음)
   else if(usePc){ // 재생 소리: PC판은 이 PC에서 나는 소리 전체, 웹판은 고른 탭의 소리(탭 오디오 공유 체크 필요)
-   pcStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true,systemAudio:'include',selfBrowserSurface:'exclude'}).catch(e=>{throw new Error('재생 소리 녹음을 시작하지 못했습니다 ('+(e.name==='NotAllowedError'?'공유를 취소함':e.message)+')')});
+   pcStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true,systemAudio:'include',...(media&&!isApp?{selfBrowserSurface:'include',preferCurrentTab:true}:{selfBrowserSurface:'exclude'})}) /* 웹판 라디오·유튜브는 이 탭 안에서 재생되므로 '이 탭'을 바로 고를 수 있게 */.catch(e=>{throw new Error('재생 소리 녹음을 시작하지 못했습니다 ('+(e.name==='NotAllowedError'?'공유를 취소함':e.message)+')')});
    pcStream.getVideoTracks().forEach(t=>t.stop());
    if(!pcStream.getAudioTracks().length){pcStream.getTracks().forEach(t=>t.stop());throw new Error('재생 소리가 공유되지 않았습니다. 탭을 고를 때 「탭 오디오도 공유」를 켜 주세요.')}
    tracks.push(...pcStream.getAudioTracks());
