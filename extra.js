@@ -55,7 +55,8 @@ geminiReady=async(...a)=>{
  if(!startingRec){
   const inYt=!$('youtube').hidden&&!(rec&&rec.state!=='inactive');
   const p=liveTarget();
-  if(inYt?!aiOn():(p&&p.aiAllowed===false))throw new Error(inYt?'「AI 모델 사용」을 체크해야 Gemini로 보낼 수 있습니다.':'이 회의는 「AI 모델 사용」이 꺼져 있어 외부 AI로 보내지 않습니다. (스크립트 검토의 🔒 버튼으로 바꿀 수 있습니다)');
+  if(inYt&&!aiOn())throw new Error('「AI 모델 사용」을 체크해야 Gemini로 보낼 수 있습니다.');
+  if(!inYt&&p&&p.aiAllowed===false){if(!await ask('이 회의는 「AI 모델 사용」을 끄고 녹음했습니다. 외부 AI(Gemini)로 보내도 될까요?','보내기','취소'))throw new Error('전송 취소');p.aiAllowed=true;save(p).catch(()=>{})}
  }
  return _geminiReady(...a);
 };
@@ -115,7 +116,7 @@ $('stop').onclick=async e=>{
    const path=await savePart(p,0,p.blob.slice(44));status('recordStatus','녹음 파일 저장: '+path);return}
   for(let k=done+1;k<=n;k++)await savePart(p,k,p.blob.slice(44+(k-1)*P,44+Math.min(bytes,k*P)));
   p.partsSaved=n;await save(p);
-  const msg='녹음 파일 '+n+'개로 나눠 저장했습니다: '+partBase(p)+'(1)~('+n+').wav (문서\\DADAM NOTE\\'+({radio:'라디오',youtube:'유튜브',webinar:'웹세미나'}[p.mediaKind]||'녹음')+')';
+  const msg='녹음 파일 '+n+'개로 나눠 저장했습니다: '+partBase(p)+'(1)~('+n+').wav ('+(p.mediaKind?'문서\\DADAM NOTE\\'+({radio:'라디오',youtube:'유튜브',webinar:'웹세미나'}[p.mediaKind]):(window.DADAM_REC_DIR||'설치 폴더\\RECORDING'))+')';
   status('recordStatus',msg);if(p.mediaKind)mstatus($(p.mediaKind),msg);
  }catch(x){status('recordStatus','분할 저장 실패: '+x.message+' · 원본은 「녹음 및 변환」 목록에 남아 있습니다.')}
 };
@@ -156,14 +157,12 @@ function reviewBar(){
   btn('🔎 누락','outline','소리는 있는데 스크립트가 빈 구간을 찾습니다',gapScan),
   btn('⭐ 표시','outline','중요 표시한 구간만 모아 봅니다',markView),
   btn('👥 합치기','outline','같은 사람이 두 화자로 나뉘었을 때 하나로 합칩니다',mergeSpeakers),
-  btn('📋 문답서','outline','질문과 답변을 짝지어 문답 표로 정리합니다',qaView),
-  btn('🔒','outline rvlock','이 회의의 외부 AI 사용 허용/잠금',toggleLock));
+  btn('📋 문답서','outline','질문과 답변을 짝지어 문답 표로 정리합니다',qaView));
  const info=make('div','','rvinfo');info.id='rvInfo';
  $('segments').before(bar);bar.after(info);return bar;
 }
 function refreshReviewBar(){
- const bar=reviewBar(), lock=bar.querySelector('.rvlock');
- if(current){const off=current.aiAllowed===false;lock.textContent=off?'🔒 AI 잠금':'🔓 AI 허용';lock.classList.toggle('locked',off)}
+ const bar=reviewBar();
  const n=current?current.segments.filter(s=>checkReasons(s).length).length:0;
  bar.querySelector('.rvonly').lastChild.textContent=' 확인('+n+')';bar.querySelector('.rvonly').title='[확인 필요] 발언만 보기';
 }
@@ -690,7 +689,7 @@ $('fixTypos').onclick=async()=>{
   const prog=()=>status('fixStatus','오타 수정 중… '+(resumed+done)+'/'+all.length+' 발언'+(done?' · 남은 시간 약 '+fmt((Date.now()-t0)/1000/done*(list.length-done)):'')+(fail?' · 실패 '+fail+'묶음(다시 누르면 이어서)':''));
   prog();
   const work=async()=>{while(next<batches.length){const part=batches[next++];
-   const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+'\n바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
+   const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
    try{const out=JSON.parse(await geminiCallT([{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}}},required:['fixes']},temperature:0}));
     for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id),t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20){if(!s.original)s.original=s.text;s.text=t;fixed++}}
     part.forEach(s=>s.aiFixed=true);done+=part.length;save(p).catch(()=>{});}
@@ -998,7 +997,7 @@ async function contextFix(){
   const items=part.map(s=>{const i=idx.get(s.id),pv=p.segments[i-1],nx=p.segments[i+1];return {id:s.id,before:pv?pv.text.slice(-120):'',text:s.text,after:nx?nx.text.slice(0,120):''}});
   const prompt='당신은 한국 회계·감사·재무 전문가입니다. 아래는 회계감사·심사감리 관련 회의를 음성 인식으로 받아쓴 문장입니다(before/after는 앞뒤 문맥).\n'
    +'text에서 음성 인식이 잘못 알아들은 단어를 문맥과 회계·감사·경영 용어(K-IFRS, 외부감사법, 감리, 충당부채, 손상차손, 매출인식, 특수관계자 등)에 맞게 바로잡으세요.\n'
-   +'규칙: 뜻·어순·말투는 바꾸지 말고 요약·추가 금지. 숫자·금액·날짜·부정 표현은 그대로. 확실하지 않으면 고치지 마세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+'\n'
+   +'규칙: 뜻·어순·말투는 바꾸지 말고 요약·추가 금지. 숫자·금액·날짜·부정 표현은 그대로. 확실하지 않으면 고치지 마세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n'
    +'고친 발언만, 고친 전체 문장과 바뀐 낱말 쌍(from→to)을 함께 돌려주세요.\n\n'+items.map(x=>JSON.stringify(x)).join('\n');
   try{const out=JSON.parse(await geminiCallT([{text:prompt}],{responseMimeType:'application/json',temperature:0,responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'},words:{type:'array',items:{type:'object',properties:{from:{type:'string'},to:{type:'string'}},required:['from','to']}}},required:['id','text']}}},required:['fixes']}}));
    for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id),t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20)changes.push({s,to:t,words:(f.words||[]).filter(w=>w.from&&w.to&&w.from!==w.to)})}
@@ -1179,4 +1178,156 @@ for(const sec of document.querySelectorAll('section.media')){
   $('nav-admin').after(a);
  };
  add();setInterval(add,3000); // 로그인 직후에도 나타나게
+})();
+
+/* ---------- 38. 회의실 정확도(PC판): 녹음 후 자동 정밀 변환 + 화자 정리 + 마이크 고르기 ---------- */
+(()=>{
+ const LS=(k,d)=>lsGet(k,d);
+ window.dadamDiarOn=()=>LS('dadamDiar','1')==='1';
+ Object.defineProperty(window,'DADAM_FILE_MODEL',{get:()=>LS('dadamFileModel','turbo'),configurable:true});
+ const grid=document.querySelector('.setgrid');
+ const chk=(label,key,def,title)=>{const l=make('label',undefined,'check');const c=document.createElement('input');c.type='checkbox';c.checked=LS(key,def)==='1';c.onchange=()=>lsSet(key,c.checked?'1':'0');l.title=title;l.append(c,document.createTextNode(' '+label));return l};
+ if(grid&&isApp){
+  const cell=make('div',undefined,'setcell');cell.append(make('span','녹음 후 정리','sl'));
+  const box=make('div',undefined,'setctl');box.style.gap='10px';
+  box.append(chk('자동 정밀 변환','dadamAuto','1','녹음을 마치면 전체 원본을 다시 정밀하게 받아써 실시간 초안을 바꿉니다 (이전 초안은 보관)'),
+   chk('화자 정리','dadamDiar','1','전체 음성에서 목소리를 비교해 누가 말했는지 다시 정리합니다'));
+  const sel=document.createElement('select');sel.title='정밀 변환 모델';sel.style.maxWidth='110px';
+  for(const [v,t] of [['small','빠르게'],['turbo','정확하게(느림)']]){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o)}
+  sel.value=LS('dadamFileModel','turbo');sel.onchange=()=>lsSet('dadamFileModel',sel.value);box.append(sel);
+  cell.append(box);grid.append(cell);
+ }
+ // 마이크 고르기: 회의실 외장·무선 마이크가 있으면 그것으로 녹음
+ if(grid&&navigator.mediaDevices?.enumerateDevices){
+  const cell=make('div',undefined,'setcell');const id='micPick';const lb=make('label','마이크','sl');lb.htmlFor=id;cell.append(lb);
+  const sel=document.createElement('select');sel.id=id;sel.title='녹음할 마이크 (외장·회의용 마이크가 있으면 고르세요)';
+  const fill=async()=>{const cur=LS('dadamMic','');let ds=[];try{ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId!=='default'&&d.deviceId!=='communications')}catch{}
+   sel.textContent='';const o0=document.createElement('option');o0.value='';o0.textContent='기본 마이크';sel.append(o0);
+   ds.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('마이크 '+(i+1));sel.append(o)});
+   sel.value=ds.some(d=>d.deviceId===cur)?cur:''};
+  fill();sel.onfocus=fill;navigator.mediaDevices.addEventListener?.('devicechange',fill);
+  sel.onchange=()=>lsSet('dadamMic',sel.value);cell.append(sel);grid.append(cell);
+  const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia=c=>{const mic=LS('dadamMic','');
+   if(!mic||!c||!c.audio||c.video)return gum(c);
+   const c2={...c,audio:{...(typeof c.audio==='object'?c.audio:{}),deviceId:{exact:mic}}};
+   return gum(c2).catch(e=>{if(e&&(e.name==='OverconstrainedError'||e.name==='NotFoundError')){status('recordStatus','고른 마이크를 찾지 못해 기본 마이크로 녹음합니다.');return gum(c)}throw e})};
+ }
+ // 녹음 후 자동 정밀 변환 (PC판 · 로컬 AI · 마이크 회의 녹음)
+ const _t=$('stop').onclick;
+ $('stop').onclick=async e=>{
+  const p=recP;await _t(e);
+  try{
+   if(!isApp||!nativeAsr?.ready||!p||p!==current||p.mediaKind||p.textOnly||p.soundOnly||!(p.blob?.size>44)||LS('dadamAuto','1')!=='1'||$('provider').value!=='local'||!p.segments.length)return;
+   if(p.segments.some(s=>s.edited))return status('jobStatus','녹음 중 고친 문장이 있어 자동 정밀 변환은 하지 않았습니다. 「원본 기반 AI 재검토」로 실행할 수 있습니다.');
+   window.dadamAutoReplace=true;
+   try{await runAI('transcribe',$('convert'),'jobStatus')}finally{window.dadamAutoReplace=false}
+   const n=p.diarInfo?.n;status('jobStatus','정밀 변환 완료'+(n?' · 화자 '+n+'명으로 정리':'')+' · 실시간 초안은 이전 초안으로 보관했습니다. 원본과 대조해 주세요.');
+  }catch(x){status('jobStatus','정밀 변환 실패: '+x.message+' · 실시간 초안을 유지합니다.')}
+ };
+})();
+
+/* ---------- 39. 웹판 화자 정리: 받아쓰기 후 브라우저 안(WebAssembly)에서 목소리를 비교 (모델 약 42MB, 최초 1회 내려받아 브라우저가 보관) ---------- */
+(()=>{
+ if(isApp||!window.Worker)return;
+ const grid=document.querySelector('.setgrid');
+ window.dadamDiarOn=()=>lsGet('dadamDiar','1')==='1';
+ if(grid){const cell=make('div',undefined,'setcell');cell.append(make('span','화자 정리','sl'));const l=make('label',undefined,'check');const c=document.createElement('input');c.type='checkbox';c.checked=window.dadamDiarOn();c.onchange=()=>lsSet('dadamDiar',c.checked?'1':'0');
+  l.title='파일 변환·재검토 뒤 전체 음성에서 목소리를 비교해 누가 말했는지 정리합니다 (내 기기 안에서 처리, 최초 1회 약 42MB)';l.append(c,document.createTextNode(' 목소리로 화자 구분'));cell.append(l);grid.append(cell)}
+ let w=null;
+ window.dadamWebDiar=(pcm,n,th)=>new Promise((res,rej)=>{
+  if(!w)w=new Worker('diar/diar-worker.js');
+  const f=new Float32Array(pcm.length);for(let i=0;i<pcm.length;i++)f[i]=pcm[i]/32768;
+  const done=d=>{w.onmessage=null;w.onerror=null;d&&!d.error?res(d):rej(new Error(d?.error||'화자 정리 실패'))};
+  w.onmessage=e=>done(e.data);w.onerror=e=>{done({error:e.message});try{w.terminate()}catch{}w=null};
+  w.postMessage({pcm:f,n,th},[f.buffer]);
+ });
+})();
+
+/* ---------- 40. 금액 표기 통일: 말로 한 금액(삼천구백오십만 원, 12억 3천만 원, 3,950만원)을 숫자로 — 내 기기 안에서 바로 바꾼다(외부 전송 없음) ---------- */
+(()=>{
+ const HD={영:0,공:0,일:1,이:2,삼:3,사:4,오:5,육:6,륙:6,칠:7,팔:8,구:9},SU={십:10,백:100,천:1000},BU={만:1e4,억:1e8,조:1e12};
+ const parse=str=>{let total=0,sec=0,cur=null,any=false;const toks=str.replace(/\s+/g,'').match(/[0-9][0-9,]*(?:\.[0-9]+)?|./g)||[];
+  for(const t of toks){if(/^[0-9]/.test(t)){if(cur!==null)return null;cur=parseFloat(t.replace(/,/g,''));any=true}
+   else if(t in HD){if(cur!==null)return null;cur=HD[t];any=true}
+   else if(t in SU){sec+=(cur===null?1:cur)*SU[t];cur=null;any=true}
+   else if(t in BU){const v=sec+(cur===null?0:cur);total+=(v||1)*BU[t];sec=0;cur=null;any=true}
+   else return null}
+  if(!any)return null;return total+sec+(cur||0)};
+ const UNITS={won:[1,'원'],k:[1e3,'천원'],w:[1e4,'만원'],m:[1e6,'백만원'],e:[1e8,'억원']};
+ const smart=v=>{ // 알아서: 심사·감리에서 말하는 방식대로 (5억원 · 1,234.56백만원 · 삼백만원 · 12백만원 · 3,950만원 · 897,000원)
+  const kd=['','이','삼','사','오','육','칠','팔','구'];
+  if(v>=1e8&&v%1e8===0)return (v/1e8).toLocaleString('ko-KR')+'억원';
+  if(v>=1e8)return (Math.round(v/1e4)/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+'백만원';
+  if(v>=1e6&&v%1e6===0){const x=v/1e6;return (x<=9?kd[x-1]:x.toLocaleString('ko-KR'))+'백만원'}
+  if(v>=1e4&&v%1e4===0)return (v/1e4).toLocaleString('ko-KR')+'만원';
+  return Math.round(v).toLocaleString('ko-KR')+'원'};
+ const spoken=v=>{ // 말한 그대로(억·만 단위 유지, 한글 숫자만 아라비아 숫자로): 삼천구백오십만 원 → 3,950만원, 십이억 삼천사백오십육만 원 → 12억 3,456만원
+  v=Math.round(v);const a=Math.floor(v/1e8),b=Math.floor(v%1e8/1e4),c=v%1e4,o=[];
+  if(a)o.push(a.toLocaleString('ko-KR')+'억');if(b)o.push(b.toLocaleString('ko-KR')+'만');if(c||!o.length)o.push(c.toLocaleString('ko-KR'));
+  return o.join(' ')+'원'};
+ const fmt=(v,u)=>{if(u==='spoken')return spoken(v);if(u==='smart')return smart(v);if(u==='auto')u=v>=1e8?'e':'m';const [d,n]=UNITS[u]||UNITS.m;let x=v/d;x=Math.round(x*1000)/1000;if(u==='m'&&v>=1e8&&v%1e8===0)return (v/1e8).toLocaleString('ko-KR')+'억원'; /* 딱 떨어지는 억 단위는 억원으로 */if(u==='m'&&Number.isInteger(x)&&x>=1&&x<=9)return ['','이','삼','사','오','육','칠','팔','구'][x-1]+n; /* 한 자리면 말하듯이: 백만원·이백만원·삼백만원 */return x.toLocaleString('ko-KR',{maximumFractionDigits:3})+n};
+ const RE=/(?<![가-힣0-9.,])((?:[0-9][0-9,]*(?:\.[0-9]+)?|[영공일이삼사오육륙칠팔구십백천만억조])(?:\s?(?:[0-9][0-9,]*(?:\.[0-9]+)?|[영공일이삼사오육륙칠팔구십백천만억조]))*)\s?원(?!인|칙|장|래|본|리|고|격|활|형|소|문|어|산|천|주|아|예|반|유|생|탁|조|통|룸|두|피|숙)/g; // 뒤에 '원인·원칙·원장·원래' 같은 낱말이면 금액이 아니다
+ const conv=(t,u)=>String(t).replace(RE,(all,num)=>{
+  let pre='',body=num;
+  for(let k=0;k<3;k++){ // '이 3천만 원'처럼 앞 낱말(이·그 등)이 붙어 잡히면 앞에서 한 글자씩 떼고 다시 읽는다
+   if(/[0-9십백천만억조]/.test(body)){const v=parse(body);if(v!==null&&isFinite(v)&&v>=10)return pre+fmt(v,u)}
+   const m=body.match(/^([영공일이삼사오육륙칠팔구]\s?)(.+)$/);if(!m)break;pre+=m[1];body=m[2]}
+  return all});
+ const unit=()=>lsGet('dadamAmt','spoken'); // 기본: 말한 그대로 숫자로 (단위는 바꾸지 않음)
+ window.dadamAmtConv=conv;
+ window.dadamAmt=t=>unit()==='off'?t:conv(t,unit());
+ const grid=document.querySelector('.setgrid');
+ if(grid){const cell=make('div',undefined,'setcell');const lb=make('label','금액 표기','sl');lb.htmlFor='amtUnit';cell.append(lb);
+  const sel=document.createElement('select');sel.id='amtUnit';sel.title='말로 한 금액을 숫자로 적습니다. 기본은 말한 단위 그대로 (예: 삼천구백오십만 원 → 3,950만원)';
+  for(const [v,t] of [['spoken','말한 그대로 (3,950만원)'],['smart','알아서 (억·백만·만원)'],['m','X,XXX백만원'],['e','X,XXX억원'],['w','X,XXX만원'],['k','X,XXX천원'],['won','X,XXX원'],['off','바꾸지 않음']]){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o)}
+  sel.value=unit();sel.onchange=()=>lsSet('dadamAmt',sel.value);cell.append(sel);grid.append(cell)}
+})();
+
+/* ---------- 41. 녹음 중 실시간 스크립트 따라가기: 지금 적히는 줄(맨 아래)이 늘 보이게. 직접 스크롤하면 6초 동안은 따라가지 않는다 ---------- */
+(()=>{
+ let userAt=0;const mark=()=>{userAt=Date.now()};
+ for(const ev of ['wheel','touchmove','keydown','mousedown'])addEventListener(ev,e=>{if(ev==='mousedown'&&!e.target.closest?.('#live,.liveCard,#liveCard'))return;mark()},{passive:true});
+ setInterval(()=>{
+  try{if(!(rec&&rec.state==='recording'))return;const card=$('liveCard'),box=$('live');if(!card||card.hidden||!box)return;
+   if(Date.now()-userAt<6000)return;
+   if(box.scrollHeight-box.scrollTop-box.clientHeight>4)box.scrollTop=box.scrollHeight; // 목록 안: 맨 아래로
+   const r=card.getBoundingClientRect(),mini=document.querySelector('#miniBar:not([hidden])'),cover=mini?mini.getBoundingClientRect().height+12:0,bottom=innerHeight-cover;
+   if(r.bottom>bottom+4&&r.top>-r.height)window.scrollBy({top:Math.min(r.bottom-bottom+8,r.top-70),behavior:'smooth'}); // 화면: 카드 아랫부분(지금 받아쓰는 줄)이 보이게
+  }catch(e){}
+ },800);
+})();
+
+/* ---------- 42. 문답: 제목에 '문답'이 있으면 이미 만든 스크립트도 질의자N→Q, 답변자N→A로 합쳐 적는다 ---------- */
+(()=>{
+ const qaApply=p=>{if(!p||!qaMode(p)||!p.speakers?.length)return false;let ch=false;
+  const pick=(nm,role)=>{let s=p.speakers.find(x=>x.name===nm);if(!s){s={id:uid(),name:nm,role};p.speakers.push(s)}return s};
+  for(const seg of p.segments||[]){const sp=p.speakers.find(x=>x.id===seg.speaker);if(!sp)continue;
+   const to=/^질의자\s*\d*$/.test(sp.name)?'Q':/^답변자\s*\d*$/.test(sp.name)?'A':null;if(to){seg.speaker=pick(to,to==='Q'?'question':'answer').id;ch=true}}
+  if(ch){p.speakers=p.speakers.filter(s=>p.segments.some(g=>g.speaker===s.id));save(p).catch(()=>{})}return ch};
+ window.dadamQaApply=qaApply;
+ const _rr=renderReview;renderReview=(...a)=>{qaApply(current);return _rr(...a)};
+ const _rl=renderLive;renderLive=p=>{if(qaApply(p)){$('live').textContent='';liveRendered=0}return _rl(p)};
+})();
+
+/* ---------- 43. PC판 파일 불러오기: 최근에 저장·불러온 폴더(없으면 설치 폴더\RECORDING)부터 열고, 파일은 복사하지 않고 그 자리에서 읽는다 ---------- */
+(()=>{
+ if(!isApp)return;
+ const _lb=linkedBlob;
+ linkedBlob=async p=>{if(p?.localPath){try{const r=await fetch('file?path='+encodeURIComponent(p.localPath));if(r.ok)return await r.blob();const j=await r.json().catch(()=>({}));notice(j.error||'원본 파일을 열지 못했습니다.')}catch(e){}return null}return _lb(p)};
+ $('importBtn').onclick=async()=>{
+  if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
+  let r;try{r=await (await fetch('pick')).json()}catch(e){return status('recordStatus','파일 선택 창을 열지 못했습니다.')}
+  if(!r||r.canceled)return;if(r.error)return status('recordStatus',r.error);
+  audioBusy=true;buttons(false);let ok=false;
+  try{
+   const blob=await (await fetch('file?path='+encodeURIComponent(r.path))).blob(),f=new File([blob],r.name);
+   if(isScriptFile(f)){audioBusy=false;buttons(false);return importScript(f)}
+   current=newProject(f,r.name,0);current.localPath=r.path;current.linked=true;await save();activate();await history();
+   status('recordStatus','내 PC의 원본 파일을 그 자리에서 씁니다 (복사하지 않음): '+r.path);ok=true;
+  }catch(x){status('recordStatus','불러오기 실패: '+x.message)}
+  audioBusy=false;buttons(false);if(ok)await runAI('transcribe',$('convert'),'jobStatus');
+ };
+ // 안내 문구의 저장 위치를 실제 폴더로
+ fetch('recdir').then(r=>r.json()).then(j=>{window.DADAM_REC_DIR=j.path}).catch(()=>{});
 })();

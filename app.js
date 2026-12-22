@@ -32,7 +32,7 @@ async function history(){ // 한 줄 목록: 종류 · 제목 · 날짜/길이/�
    const done=async ok=>{const t=inp.value.trim();if(ok&&t&&t!==p.title){p.title=t.slice(0,80);const {blob,...rest}=p;await store('projects','put',rest);if(current?.id===p.id){current.title=p.title;$('title').value=p.title}}history()};
    inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};inp.onblur=()=>done(true)};
   const del=make('button','삭제','hbtn hdel');del.onclick=async()=>{if(busy())return notice('현재 작업 완료 후 삭제해 주세요.');
-   if(!await ask('「'+p.title+'」 회의 기록과 녹음 원본을 이 앱에서 지울까요? 되돌릴 수 없습니다. (문서\\DADAM NOTE 폴더에 따로 저장된 파일은 지우지 않습니다)','삭제','취소'))return;
+   if(!await ask('「'+p.title+'」 회의 기록과 녹음 원본을 이 앱에서 지울까요? 되돌릴 수 없습니다. (RECORDING·문서\\DADAM NOTE 폴더에 따로 저장된 파일은 지우지 않습니다)','삭제','취소'))return;
    await store('projects','delete',p.id);await store('audio','delete',p.id).catch(()=>{});if(current?.id===p.id){current=null;$('live').textContent='';liveRendered=0}history()};
   row.append(tag,name,meta,open,edit,del);node.append(row);
  }
@@ -112,7 +112,7 @@ rememberLabel.after(vaultInfo);
 const hint=$('geminiKey').parentElement.querySelector('.hint');
 if(hint)hint.textContent='Google 로그인으로 키가 자동 발급되지는 않습니다. 각 사용자 API 사용량과 비용은 본인 Google Cloud 프로젝트에 적용됩니다. 키 기억을 선택하면 현재 브라우저의 암호화 저장소와 지정한 폴더의 암호화 설정 파일을 사용합니다. 동일 브라우저 프로필 및 이 사이트의 코드가 키를 사용할 수 있으므로 운영용 중요 키 또는 공용 PC에는 저장하지 마세요. 기밀 회의 외부 전송은 금지합니다.';
 const keyLabel=document.querySelector('label[for=geminiKey]');if(keyLabel)keyLabel.textContent='② 내 API 키';
-document.querySelector('footer').textContent='다담노트 · DADAM Note v0.4.0 테스트 버전';
+document.querySelector('footer').textContent='다담노트 · DADAM Note v0.4.1 테스트 버전';
 const configName=()=> 'DADAM_AI_SETTINGS_'+deviceId+'.json';
 async function writeSettingsFile(){
  if(!folder||!db||!deviceId)return '브라우저에 저장됨';

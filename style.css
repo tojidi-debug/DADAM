@@ -653,6 +653,7 @@ body.barmode #miniBar[hidden]{display:flex!important}
 }
 .da2{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 8px;margin-left:4px;border-radius:7px;font-size:11.5px;font-weight:800;letter-spacing:.02em;color:#fff;text-decoration:none;background:linear-gradient(90deg,#0d9488,#f97316);vertical-align:middle}
 .da2:hover{filter:brightness(1.08)}
+
 /* [확인] 표시가 붙은 줄: 표시를 별도 칸으로 두어 본문이 좁은 칸으로 밀려 세로로 길어지지 않게 한다 */
 .liverow.needcheck{grid-template-columns:64px 84px auto minmax(0,1fr)}
 .liverow.needcheck .chkwrap{margin-right:0;align-self:start}

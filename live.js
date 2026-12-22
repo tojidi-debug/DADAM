@@ -47,10 +47,13 @@ async function recoverRecordings(){
 }
 
 /* ---------- 화자 · 발언 ---------- */
+// 제목에 '문답'이 있으면 화자를 Q(묻는 사람)·A(답하는 사람) 둘로만 적는다 (번호 없이)
+const qaMode=p=>/문답/.test(p?.title||'')||(!!p&&typeof recP!=='undefined'&&p===recP&&/문답/.test($('title')?.value||''));
 function speakerFor(p,name){
  name=String(name||'발언자').trim().slice(0,40)||'발언자';
+ if(qaMode(p)){if(/^질의자\s*\d*$/.test(name))name='Q';else if(/^답변자\s*\d*$/.test(name))name='A'}
  let s=p.speakers.find(x=>x.aiLabels?.includes(name))||p.speakers.find(x=>x.name===name);
- if(!s){s={id:uid(),name,role:name.startsWith('질의자')?'question':name.startsWith('답변자')?'answer':'other'};p.speakers.push(s)}
+ if(!s){s={id:uid(),name,role:name.startsWith('질의자')||name==='Q'?'question':name.startsWith('답변자')||name==='A'?'answer':'other'};p.speakers.push(s)}
  return s;
 }
 // 화자 구분(PC판): 목소리 특징이 비슷한(코사인 0.55 이상) 발언끼리 같은 사람으로 묶는다.
@@ -65,16 +68,41 @@ function diarize(p,emb,text){
  let k=1;while(p.speakers.some(s=>s.name===base+k&&m[s.id]))k++;
  const sp=speakerFor(p,base+k);m[sp.id]={c:emb.slice(),n:1};return sp.name;
 }
+// 낱말별 시간이 있으면 화자 정리 결과에 맞춰 한 문장을 화자가 바뀌는 곳에서 나눈다 (Whisper는 여러 사람 말을 한 문장으로 묶기도 한다)
+function splitByDiar(segs,offset,diar){
+ const spkAt=(a,b)=>{let best=null,bo=0;for(const d of diar){if(d.end<=a)continue;if(d.start>=b)break;const o=Math.min(b,d.end)-Math.max(a,d.start);if(o>bo){bo=o;best=d.spk}}return best};
+ const out=[];
+ for(const x of segs){
+  if(!Array.isArray(x.words)||x.words.length<2){out.push(x);continue}
+  let cur=null;
+  for(const [ws,we,w] of x.words){const k=spkAt(offset+ws,offset+Math.max(we,ws+.05));
+   if(cur&&(k===cur.k||k===null||String(w).trim().length===0)){cur.text+=w;cur.end=we}
+   else{if(cur)out.push(cur);cur={...x,words:null,k,start:ws,end:we,text:String(w)}}}
+  if(cur)out.push(cur);
+ }
+ // 너무 짧게 잘린 조각(2글자 이하)은 앞 조각에 붙인다
+ const res=[];for(const y of out){y.text=String(y.text).trim();if(!y.text)continue;const pv=res[res.length-1];if(pv&&y.text.replace(/\s/g,'').length<=2&&y.start-pv.end<1){pv.text+=' '+y.text;pv.end=y.end}else res.push(y)}
+ return res;
+}
+function diarName(p,k,text){ // 화자 정리 결과의 번호 → 이름 (처음 말한 내용이 질문이면 질의자N, 아니면 답변자N)
+ const m=p.diarMap||(p.diarMap={});if(m[k])return m[k];
+ const base=isQuestion(text)?'질의자':'답변자';let i=1;while(Object.values(m).includes(base+i))i++;return m[k]=base+i;
+}
 function addSegments(p,segs,offset,dur){
  let last=p.segments.length?p.segments[p.segments.length-1].start:0;
  for(const x of segs){
-  const text=fixTerms(String(x?.text||'').trim());if(!text)continue;
+  const text=(window.dadamAmt||(t=>t))(fixTerms(String(x?.text||'').trim()));if(!text)continue; // 금액은 숫자로 (예: 삼천구백오십만 원 → 39,500,000원)
   const n=Number(x.start), e=Number(x.end);
   const start=Math.max(last,offset+(Number.isFinite(n)?Math.min(Math.max(0,n),dur):0));last=start;
   let who=x.speaker;
   if(x.diar){ // PC판 화자 구분: 목소리 특징이 없는 짧은 말(1초 미만)은 바로 앞 사람의 말로 본다
    const prev0=p.segments[p.segments.length-1], prevName=prev0&&p.speakers.find(s=>s.id===prev0.speaker)?.name;
-   who=Array.isArray(x.emb)?diarize(p,x.emb,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
+   if(p.diar){ // 녹음 후 전체 화자 정리 결과가 있으면 그 구간의 화자로 (말소리가 전혀 없는 구간의 짧은·자신 없는 문장은 소음으로 보고 뺀다)
+    const a=offset+(Number.isFinite(n)?n:0), b=Number.isFinite(e)?offset+e:a+1;let best=null,bo=0;
+    for(const d of p.diar){if(d.end<=a)continue;if(d.start>=b)break;const o=Math.min(b,d.end)-Math.max(a,d.start);if(o>bo){bo=o;best=d}}
+    if(!best&&((x.lp??0)<-0.6||text.replace(/\s/g,'').length<8))continue;
+    who=best?diarName(p,best.spk,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
+   }else who=Array.isArray(x.emb)?diarize(p,x.emb,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
   }
   const seg={id:uid(),speaker:speakerFor(p,who).id,start:Math.round(start*10)/10,text,original:text};
   if(Number.isFinite(x.lp))seg.lp=x.lp; // 인식 확신도(낮을수록 [확인 필요])
@@ -109,7 +137,7 @@ async function geminiChunk(wav,p){
   +'들리지 않는 내용을 만들어내지 말고, 발언이 없으면 segments를 빈 배열로 반환하세요.'
   +(known?'\n지금까지 사용한 화자 표기: '+known+' (같은 사람이면 같은 표기를 유지)':'')
   +(tail?'\n직전 발언(맥락 참고용, 다시 적지 말 것):\n'+tail:'')
-  +'\n예상 화자 수: '+($('speakerCount').value||'자동')+(termPrompt()?'\n이 회의에서 자주 나오는 전문용어(들리면 이 표기로): '+termPrompt():'');
+  +(termPrompt()?'\n이 회의에서 자주 나오는 전문용어(들리면 이 표기로): '+termPrompt():'');
  const raw=await geminiCall([{text},{inline_data:{mime_type:'audio/wav',data:await blobB64(wav)}}],{temperature:0,responseMimeType:'application/json',responseJsonSchema:SCHEMA});
  let parsed;try{parsed=JSON.parse(raw.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'))}catch(e){throw new Error('Gemini가 스크립트 형식(JSON)으로 응답하지 않았습니다')}
  if(!Array.isArray(parsed?.segments))throw new Error('Gemini 응답 형식 오류');
@@ -176,9 +204,9 @@ function localAsr(audio,statusId,model='small',batch=false){if(batch&&nativeAsr?
 async function localAsrRaw(audio,statusId,model,batch){
  if(nativeAsr?.ready){ // PC에 설치된 엔진(faster-whisper)으로 인식 — 브라우저 내장 방식보다 훨씬 빠르다
   const pcm=new Int16Array(audio.length);for(let i=0;i<audio.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,audio[i]*32768));
-  const r=await fetch('asr?model='+model+(batch?'&batch=1':'')+(window.DADAM_LANG&&window.DADAM_LANG!=='ko'?'&lang='+window.DADAM_LANG:'')+(termPrompt()&&!(window.DADAM_LANG&&window.DADAM_LANG!=='ko')?'&prompt='+encodeURIComponent(termPrompt()):''),{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
+  const r=await fetch('asr?model='+model+(batch?'&batch=1&words=1':'')+(window.DADAM_LANG&&window.DADAM_LANG!=='ko'?'&lang='+window.DADAM_LANG:'')+(termPrompt()&&!(window.DADAM_LANG&&window.DADAM_LANG!=='ko')?'&prompt='+encodeURIComponent(termPrompt()):''),{method:'POST',body:pcm}), d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error('로컬 AI 처리 실패: '+(d.error||r.status));
-  return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text,lp:x.lp,emb:x.emb||null,diar:true}))};
+  return {segments:(d.segments||[]).map(x=>({speaker:'화자 미지정',start:x.start,end:x.end,text:x.text,lp:x.lp,emb:x.emb||null,words:x.words||null,diar:true}))};
  }
  if(warming)await warming.catch(()=>{});
  const w=getWorker();
@@ -195,9 +223,13 @@ async function toF32(pcm,rate){
  const f=new Float32Array(pcm.length);for(let i=0;i<pcm.length;i++)f[i]=pcm[i]/32768;return f;
 }
 // 로컬 Whisper는 소음·음악 구간에서 같은 문장을 반복하거나 [괄호 설명]만 내놓는 일이 있어 걸러낸다.
+// 말 없는 구간(타자·소음·음악)에서 Whisper가 지어내는 흔한 문장
+const HALLU_RE=/시청해\s?주셔서|구독(과|\s)?\s?좋아요|좋아요(와|\s)?\s?구독|자막\s?제공|(MBC|KBS|SBS)\s?뉴스|다음 영상에서/;
 function cleanLocal(segs){
  const out=[];let prev='';
- for(const x of segs){const t=String(x.text||'').replace(/(^|\s)-(?=\S)/g,'$1').trim();if(!t||t===prev||/^[\[(（]/.test(t)||/(.{3,}?)(?:\W{0,4}\1){2,}/.test(t))continue;prev=t;out.push({...x,text:t})}
+ for(const x of segs){const t=String(x.text||'').replace(/(^|\s)-(?=\S)/g,'$1').trim();if(!t||t===prev||/^[\[(（]/.test(t)||/(.{3,}?)(?:\W{0,4}\1){2,}/.test(t))continue;
+  if(HALLU_RE.test(t)&&(x.lp??-1)<-0.45)continue; // 자신 없는 '흔한 헛문장'만 뺀다 (짧은 대답 '네'·'감사합니다'는 지우지 않는다)
+  prev=t;out.push({...x,text:t})}
  return out;
 }
 // 녹음 중 구간 인식에 쓸 로컬 모델: CPU 코어가 적은 PC는 실시간을 따라가도록 가벼운 모델(base), 그 외는 small.
@@ -242,13 +274,38 @@ async function transcribeAll(p,provider,statusId){
   const flush=()=>{while(shown<parts.length&&res[shown]){const [f,to]=parts[shown],r=res[shown];if(r.err)gapNote(t,f/RATE,to/RATE,r.err);else addSegments(t,r.segs,f/RATE,(to-f)/RATE);shown++}
    if(current===p){$('live').textContent='';liveRendered=0;renderLive(t)}};
   const work=async()=>{while(next<parts.length){const i=next++,[f,to]=parts[i];
-    try{res[i]={segs:(await transcribePcm(pcm.subarray(f,to),RATE,'local',t,statusId,'small',true)).segments}}catch(e){res[i]={err:e.message}}
+    try{res[i]={segs:(await transcribePcm(pcm.subarray(f,to),RATE,'local',t,statusId,nativeAsr?.ready?(window.DADAM_FILE_MODEL||'small'):'small',true)).segments}}catch(e){res[i]={err:e.message}}
     done++;if(current!==p)return;flush();const el=(Date.now()-t0)/1000,left=el/done*(parts.length-done);
     status(statusId,'스크립트 생성 중… '+done+'/'+parts.length+' 조각 · 남은 시간 약 '+fmt(left)+' (내 기기에서 동시 처리)')}};
   status(statusId,'스크립트 생성 중… 0/'+parts.length+' 조각 (전체 '+fmt(total)+')');
+  // 화자 정리: 받아쓰기와 동시에 전체 음성에서 '누가 언제 말했는지'를 찾는다
+  // 시험(4명 회의실 음성): 화자 수를 정해 주는 방식(77%)보다 목소리 차이 기준으로 스스로 묶는 방식이 정확해 자동으로 둔다. 기준값은 앱으로 실제 녹음한 소리 시험에서 0.65가 가장 좋았다(0.65: 90%, 0.7: 73%)
+  const nSpk=-1, th=window.DADAM_DIAR_TH||0.65, useDiar=!!(total>=15&&window.dadamDiarOn?.()!==false&&(nativeAsr?.ready||window.dadamWebDiar));
+  const diarP=!useDiar?Promise.resolve(null):nativeAsr?.ready?fetch('asr/diarize?n='+nSpk+'&th='+th,{method:'POST',body:pcm}).then(r=>r.ok?r.json():null).catch(()=>null)
+   :window.dadamWebDiar(pcm,nSpk,th).catch(()=>null); // 웹판: 브라우저 안(WebAssembly)에서 처리
   await Promise.all([work(),work(),work()]);
   if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
   if(res.every(r=>r.err))throw new Error(res[0].err);
+  if(useDiar){status(statusId,'화자 정리 중… (전체 음성에서 목소리 비교)');const dz=await diarP;
+   if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
+   if(dz?.segments?.length){ // 받아쓴 문장에 정리된 화자를 붙여 다시 쌓는다
+    const all=[],covered=[];
+    const take=(segs,off)=>{for(const x of segs){if(x.words?.length)for(const w of x.words)covered.push([off+w[0],off+w[1]]);else if(Number.isFinite(x.end))covered.push([off+x.start,off+x.end])}
+     for(const x of splitByDiar(segs,off,dz.segments))all.push({...x,start:off+(Number(x.start)||0),end:Number.isFinite(x.end)?off+x.end:undefined,diar:true})};
+    parts.forEach(([f,to],i)=>{const r=res[i];if(r.err)all.push({gap:[f/RATE,to/RATE,r.err],start:f/RATE});else take(r.segs,f/RATE)});
+    // Whisper가 통째로 건너뛴 말(작은 목소리·울림·겹친 소음에서 가끔 생김): 말소리는 있는데 글자가 거의 없는 구간만 다시 받아쓴다
+    const miss=dz.segments.filter(d=>{if(d.end-d.start<1.2)return false;let c=0;for(const [a,b] of covered)c+=Math.max(0,Math.min(b,d.end)-Math.max(a,d.start));return c<0.3*(d.end-d.start)});
+    for(let i=0;i<miss.length;i++){if(current!==p)break;const d=miss[i],f=Math.max(0,Math.floor((d.start-0.3)*RATE)),to=Math.min(pcm.length,Math.ceil((d.end+0.3)*RATE));
+     status(statusId,'빠진 말 다시 받아쓰는 중… '+(i+1)+'/'+miss.length);
+     try{take((await transcribePcm(pcm.subarray(f,to),RATE,'local',t,statusId,nativeAsr?.ready?(window.DADAM_FILE_MODEL||'small'):'small',true)).segments,f/RATE)}catch(e){}}
+    all.sort((a,b)=>a.start-b.start);
+    t.speakers=[];t.segments=[];t.diar=dz.segments;t.diarMap={};
+    for(const x of all){if(x.gap)gapNote(t,...x.gap);else addSegments(t,[x],0,total)}
+    t.recovered=miss.length;
+    t.diarInfo={n:new Set(dz.segments.map(d=>d.spk)).size,sec:dz.sec};delete t.diar;
+    if(current===p){$('live').textContent='';liveRendered=0;renderLive(t)}
+   }
+  }
  } else for(let from=0;from<pcm.length;){
   const to=cutPoint(pcm,from,FULL_SEC), a=from/RATE, b=to/RATE;
   status(statusId,'스크립트 생성 중… '+fmt(a)+' / '+fmt(pcm.length/RATE));
@@ -261,6 +318,18 @@ async function transcribeAll(p,provider,statusId){
  if(!t.segments.length)throw new Error('인식된 발언이 없습니다. 원본 음량을 확인하세요.');
  return t;
 }
+// 키 없이 쓰는 요약: 스크립트에서 금액·수치, 결정·요청·후속조치, 주요 질의와 답변을 시각과 함께 뽑는다 (지어내지 않고 원문 문장만)
+function localSummary(p){
+ const nm=s=>p.speakers.find(x=>x.id===s.speaker)?.name||'미지정', cut=t=>{t=String(t).trim();return t.length>140?t.slice(0,140)+'…':t};
+ const line=s=>'- ('+fmt(s.start)+') '+nm(s)+': '+cut(s.text), segs=p.segments.filter(s=>s.text?.trim()), used=new Set(), pick=(f,n)=>{const o=[];for(const s of segs){if(o.length>=n)break;if(!used.has(s.id)&&f(s)){used.add(s.id);o.push(line(s))}}return o};
+ const amt=pick(s=>/\d[\d,.]*\s*(?:억|만|천|백만|원|%|퍼센트)|[일이삼사오육칠팔구십백천]+\s*(?:억|만)\s*원/.test(s.text),15);
+ const dec=pick(s=>/하기로|결정|합의|확정|제출|요청|기한|까지\s|보완|추가로|조치|검토하겠|확인하겠|드리겠|해\s?주시|바랍니다|부탁/.test(s.text),15);
+ const qa=[];for(let i=0;i<segs.length&&qa.length<20;i++){const s=segs[i];if(/[?？]\s*$|습니까|십니까|나요|까요|는지요|인가요/.test(s.text.trim())&&!used.has(s.id)){used.add(s.id);qa.push(line(s));const a=segs[i+1];if(a&&a.speaker!==s.speaker){used.add(a.id);qa.push('  → '+line(a).slice(2))}}}
+ const out=['[자동 추출 요약 · 스크립트 원문 문장을 그대로 뽑았습니다. 원음과 대조해 주세요]',''];
+ if(amt.length)out.push('■ 금액·수치',...amt,'');if(dec.length)out.push('■ 결정·요청·후속조치',...dec,'');if(qa.length)out.push('■ 주요 질의와 답변',...qa,'');
+ if(out.length===2)out.push('(금액·결정·질의로 볼 만한 문장을 찾지 못했습니다)');
+ return out.join('\n').trim();
+}
 async function runAI(action,button,statusId){
  if(saving)return;
  if(rec&&rec.state!=='inactive'){status(statusId,'녹음 종료 후 처리하세요.');return}
@@ -270,8 +339,10 @@ async function runAI(action,button,statusId){
   let provider=$('provider').value;
   if(action==='transcribe'&&provider==='gemini'&&nativeAsr?.ready&&((p.blob?.size||0)>10*1048576||(p.duration||0)>600)){provider='local';status(statusId,'10분 넘는 음성 파일은 API 키를 쓰지 않고 이 PC의 로컬 AI로 받아씁니다. 오타 수정·핵심 정리는 「AI 활용」에서 하세요.')} // 용량이 큰 파일은 API를 쓰지 않는다
   if(action==='summary'){
-   if(provider!=='gemini')throw new Error('로컬 음성 인식은 요약 기능을 지원하지 않습니다. Gemini를 선택하거나 직접 요약해 주세요.');
    if(!p.segments.length)throw new Error('요약할 스크립트가 없습니다.');
+   if(!$('geminiKey').value.trim()){ // Gemini 키가 없으면: 내 PC에서 핵심 문장(금액·결정·요청·질의)을 뽑아 정리 (외부 전송 없음)
+    const r=localSummary(p);if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
+    p.notes=r;$('notes').value=r;await save();writeScript(p);status(statusId,'요약 완료 (내 PC에서 핵심 문장 뽑기 · Gemini 키를 연결하면 문장으로 정리된 요약도 만들 수 있습니다)');return}
    await geminiReady('Google Gemini에 현재 스크립트를 전송해 요약할까요? API 비용이 발생할 수 있습니다. 기밀 자료는 전송하지 마세요.');
    const result=await geminiCall([{text:'다음 회의 스크립트를 한국어로 핵심 사실, 주요 질의·답변, 결정사항, 후속조치로 요약하세요. 스크립트에 없는 사실은 추가하지 말고, 각 항목에 근거 발언의 시각을 괄호로 적으세요.\n'+transcript()}],{});
    if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
@@ -281,8 +352,8 @@ async function runAI(action,button,statusId){
    if(provider==='gemini')await geminiReady('Google Gemini에 선택된 음성 원본 전체를 약 4분 단위로 나누어 전송할까요? API 비용이 발생할 수 있습니다. 기밀 자료는 전송하지 마세요.');
    else await localReady();
    const t=await transcribeAll(p,provider,statusId);
-   if(p.segments.length&&!await ask('현재 스크립트를 AI 새 초안으로 교체할까요? 원본 음성은 유지됩니다.'))throw new Error('교체 취소 · 기존 스크립트를 유지했습니다.');
-   p.previousDraft={speakers:p.speakers,segments:p.segments};p.speakers=t.speakers;p.segments=t.segments;await save();$('live').textContent='';liveRendered=0;renderLive(p);if(!$('review').hidden)renderReview();
+   if(p.segments.length&&!window.dadamAutoReplace&&!await ask('현재 스크립트를 AI 새 초안으로 교체할까요? 원본 음성은 유지됩니다.'))throw new Error('교체 취소 · 기존 스크립트를 유지했습니다.');
+   p.previousDraft={speakers:p.speakers,segments:p.segments};p.speakers=t.speakers;p.segments=t.segments;if(t.diarInfo)p.diarInfo=t.diarInfo;await save();$('live').textContent='';liveRendered=0;renderLive(p);if(!$('review').hidden)renderReview();
   }
   writeScript(p);status(statusId,'처리 완료. 원본과 대조해 주세요.');
  }catch(e){status(statusId,e.message)}
@@ -729,7 +800,7 @@ $('fixTypos').onclick=async()=>{
   for(let i=0;i<list.length;i+=40){
    const part=list.slice(i,i+40);status('fixStatus','오타 수정 중… '+Math.min(i+40,list.length)+'/'+list.length);
    const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n'
-    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+'\n'
+    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n'
     +'바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
    const out=JSON.parse(await geminiCall([{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}}},required:['fixes']},temperature:0}));
    for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id);const t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20){s.text=t;fixed++}}
@@ -1122,6 +1193,8 @@ let MEM=DEF_MEM(), TERMS={words:[],fix:[]};
 function rebuildTerms(){const o=MEM.opt||{};const words=o.useTerms!==false?[...String(MEM.terms||'').split(/[,，\n]/),...String(MEM.names||'').split(/[,，\n]/)].map(x=>x.trim()).filter(Boolean):[];
  TERMS={words:[...new Set(words)],fix:o.useFix!==false?MEM.fixes.filter(f=>f.ok&&f.from&&f.to).map(f=>[f.from,f.to]):[]}}
 const termPrompt=()=>TERMS.words.slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
+// AI 교정에 함께 보내는 '과거에 사람이 직접 고친 표기' (찾기·바꾸기·수정 이력, 최근·자주 쓴 것 우선 40개)
+const fixPrompt=()=>MEM.opt?.useFix===false?'':(MEM.fixes||[]).filter(f=>f.from&&f.to&&f.from!==f.to).sort((a,b)=>(b.count||1)-(a.count||1)).slice(0,40).map(f=>f.from+'→'+f.to).join(', ');
 function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a))t=t.split(a).join(b);return t}
 function memToMd(m){const rows=m.fixes.map(f=>'| '+f.from+' | '+f.to+' | '+(f.count||1)+'회 | '+(f.ok?'자동 교정':'문맥 참고')+' |').join('\n');
  return '# DADAM_MEMORY\n\n다담노트가 음성 인식 정확도를 높이려고 쌓는 개인 기억입니다. (API 키·인증정보는 넣지 않습니다)\n마지막 갱신: '+m.updated+'\n\n## 오인식 교정 사전\n| AI 오인식 | 사용자 수정 | 누적 | 다음 회의 활용 |\n|---|---|---|---|\n'+rows
