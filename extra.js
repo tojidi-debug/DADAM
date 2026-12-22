@@ -1608,7 +1608,7 @@ async function docText(f){
 
  /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
  const bar=typeof reviewBar==='function'?reviewBar():null;
- const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='건명';cs.title='심사 건명 (같은 건명끼리 회의 목록에서 묶어 봅니다)';cs.setAttribute('list','caseList');
+ const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회사별 묶기';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
  const dl=document.createElement('datalist');dl.id='caseList';
  cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
  const kws=make('span',undefined,'kwchips');kwl.append(dl,kws); // 건명 칸은 위 도구 줄 끝에 (한 줄로)
@@ -1673,10 +1673,10 @@ async function docText(f){
  const hist=$('history');
  if(hist){
   const top=make('div',undefined,'hsearch'),q=document.createElement('input');q.type='search';q.placeholder='🔎 모든 회의에서 검색';q.title='모든 회의의 스크립트·제목·메모에서 찾습니다 (Enter)';
-  const cf=document.createElement('select');cf.title='건명별로 보기';const res=make('div',undefined,'hresults');res.hidden=true;
+  const cf=document.createElement('select');cf.title='회사별 묶기(검토 화면에서 적은 이름)로 골라 보기';const res=make('div',undefined,'hresults');res.hidden=true;
   top.append(q,cf);hist.before(top,res);
   let FILTER='';
-  const fillCases=ps=>{const cur=cf.value;cf.replaceChildren();const o0=document.createElement('option');o0.value='';o0.textContent='전체 건';cf.append(o0);
+  const fillCases=ps=>{const cur=cf.value;cf.replaceChildren();const o0=document.createElement('option');o0.value='';o0.textContent='📁 전체 회사';cf.append(o0);
    for(const v of [...new Set(ps.map(x=>x.caseName).filter(Boolean))].sort()){const o=document.createElement('option');o.value=v;o.textContent=v;cf.append(o)}cf.value=[...cf.options].some(o=>o.value===cur)?cur:'';cf.hidden=cf.options.length<2};
   const _h=history;history=async(...a)=>{const r=await _h(...a);try{const ps=await store('projects','getAll');ps.sort((a,b)=>b.created.localeCompare(a.created));fillCases(ps);
    const rows=[...hist.querySelectorAll('.hrow')];rows.forEach((row,i)=>{const p=ps[i];if(!p)return;row.hidden=!!FILTER&&p.caseName!==FILTER;if(p.caseName&&!row.querySelector('.hcase')){const t=make('span',p.caseName,'hcase');row.querySelector('.htitle')?.before(t)}})}catch(e){}return r};
