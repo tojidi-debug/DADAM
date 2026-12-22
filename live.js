@@ -1216,7 +1216,7 @@ const DEF_MEM=()=>({v:1,terms:DEF_TERMS,names:'',fixes:[{from:'전환 사체',to
 let MEM=DEF_MEM(), TERMS={words:[],fix:[]};
 function rebuildTerms(){const o=MEM.opt||{};const words=o.useTerms!==false?[...String(MEM.terms||'').split(/[,，\n]/),...String(MEM.names||'').split(/[,，\n]/)].map(x=>x.trim()).filter(Boolean):[];
  TERMS={words:[...new Set(words)],fix:o.useFix!==false?MEM.fixes.filter(f=>f.ok&&f.from&&f.to).map(f=>[f.from,f.to]):[]}}
-const termPrompt=()=>TERMS.words.slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
+const termPrompt=()=>[...new Set([...(window.dadamMeetTerms?window.dadamMeetTerms():[]),...TERMS.words])].slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
 // AI 교정에 함께 보내는 '과거에 사람이 직접 고친 표기' (찾기·바꾸기·수정 이력, 최근·자주 쓴 것 우선 40개)
 const fixPrompt=()=>MEM.opt?.useFix===false?'':(MEM.fixes||[]).filter(f=>f.from&&f.to&&f.from!==f.to).sort((a,b)=>(b.count||1)-(a.count||1)).slice(0,40).map(f=>f.from+'→'+f.to).join(', ');
 function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a))t=t.split(a).join(b);return t}

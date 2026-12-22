@@ -634,7 +634,7 @@ transcribePcm=async(pcm,rate,provider,p,statusId,model,batch)=>{
  const only=make('label',undefined,'fmonly');const oc=document.createElement('input');oc.type='checkbox';oc.checked=lsGet('dadamMemoOnly','0')==='1';oc.onchange=()=>{lsSet('dadamMemoOnly',oc.checked?'1':'0');render()};only.append(oc,document.createTextNode(' 지금 화면 것만'));
  head.append(tt,btns);const sub=make('div',undefined,'fmsub');const ctxl=make('span','','fmctx');sub.append(ctxl,only);
  const list=make('div',undefined,'fmlist');panel.append(head,sub,list);fl.append(tab,panel);document.body.append(fl);
- B('추가','','지금 화면(회의·유튜브 등)에 연결된 새 메모',()=>{const c=ctxNow();MEMOS.unshift({id:uid(),text:'',color:0,ctx:c,created:Date.now(),updated:Date.now()});saveMemos();render(true)});
+ B('추가','','지금 화면(회의·유튜브 등)에 연결된 새 메모',()=>{const c=ctxNow();MEMOS.unshift({id:uid(),text:'',color:0,ctx:c,created:Date.now(),updated:Date.now(),...(rec&&rec.state!=='inactive'&&recP&&c.key===recP.id?{at:Math.round(total/recRate)}:{})});saveMemos();render(true)});
  B('백업','','메모 전체를 파일(json)로 내려받기',()=>download(new Blob([JSON.stringify(MEMOS,null,1)],{type:'application/json'}),'다담노트_메모_'+new Date().toISOString().slice(0,10)+'.json'));
  B('전체 삭제','danger','메모 전체 삭제',async()=>{if(!MEMOS.length)return;if(!await ask('메모 '+MEMOS.length+'개를 모두 지울까요? 되돌릴 수 없습니다. (먼저 「백업」을 권합니다)','전체 삭제'))return;MEMOS=[];saveMemos();render()});
  B('닫기 ✕','','메모 닫기',()=>open(false));
@@ -1372,17 +1372,33 @@ for(const sec of document.querySelectorAll('section.media')){
    const mp3=await toMp3(buf.slice(off,off+((buf.byteLength-off)&~1)),rate);download(mp3,String(current.name).replace(/\.\w+$/,'')+'.mp3');notice('MP3로 내려받았습니다.')}
   catch(e){notice('MP3 변환 실패: '+e.message+' · 원음(wav)으로 내려받습니다.');_da()}};
  // 여러 파일 한꺼번에: 화면에 파일을 끌어다 놓거나, 불러오기 창에서 여러 개 고르면 차례로 받아쓴다
- const queue=[];let running=false;
+ // v0.4.5: 파일마다 진행 상태(대기·받아쓰는 중·완료·실패)를 보여 주고, 실패한 파일은 「다시」로 다시 받아쓴다
+ const queue=[],all=[];let running=false,now=null;
+ const qp=make('div',undefined,'qpanel');qp.hidden=true;$('history')?.parentElement?.insertBefore(qp,$('history').previousElementSibling?.classList?.contains('hsearch')?$('history').previousElementSibling:$('history'));
+ const ST={wait:['대기','qs-wait'],run:['받아쓰는 중','qs-run'],ok:['완료','qs-ok'],fail:['실패','qs-fail']};
+ const paintQ=()=>{qp.hidden=!all.length;qp.replaceChildren();if(!all.length)return;
+  const done=all.filter(x=>x.st==='ok').length,head=make('div',undefined,'qhead');head.append(make('strong','여러 파일 받아쓰기 '+done+'/'+all.length));
+  const cl=make('button','✕','compact outline');cl.type='button';cl.title='목록 닫기 (진행 중인 파일은 계속)';cl.onclick=()=>{for(let i=all.length-1;i>=0;i--)if(all[i].st==='ok'||all[i].st==='fail')all.splice(i,1);paintQ()};head.append(cl);qp.append(head);
+  for(const it of all){const r=make('div',undefined,'qrow');const [t,c]=ST[it.st];const pct=it.st==='run'?(String(it.msg||'').match(/(\d{1,3})\s*%/)||[])[1]:null;
+   const ring=make('span','','qring '+c+(it.st==='run'&&!pct?' indet':''));if(pct)ring.style.setProperty('--p',pct);ring.title=t;
+   r.append(ring,make('span',it.name,'qname'),make('span',(pct?pct+'% ':'')+t+(it.st!=='wait'&&it.msg&&it.st!=='run'?' · '+it.msg:''),'qmsg '+c));
+   if(it.st==='fail'){const b=make('button','다시','compact outline');b.type='button';b.onclick=()=>{it.st='wait';it.msg='';queue.push(it);paintQ();runQueue()};r.append(b)}
+   if(it.st==='ok'&&it.pid){const b=make('button','열기','compact outline');b.type='button';b.onclick=async()=>{const p=await store('projects','get',it.pid);if(!p)return;p.blob=await store('audio','get',p.id)||await linkedBlob(p)||new Blob([]);current=p;activate();show('review')};r.append(b)}
+   qp.append(r)}};
+ new MutationObserver(()=>{if(now){now.msg=$('jobStatus').textContent;paintQ()}}).observe($('jobStatus'),{childList:true,characterData:true,subtree:true});
  async function runQueue(){if(running)return;running=true;
-  while(queue.length){const it=queue.shift();if(rec&&rec.state!=='inactive')break;
+  while(queue.length){const it=queue.shift();if(rec&&rec.state!=='inactive'){queue.unshift(it);break}
+   it.st='run';it.msg='';now=it;paintQ();
    try{status('recordStatus','여러 파일 받아쓰기 · 남은 '+(queue.length+1)+'개 · '+it.name);
-    if(isScriptFile(it.file)){await importScript(it.file);continue}
+    if(isScriptFile(it.file)){await importScript(it.file);it.st='ok';it.pid=current?.id;continue}
     if(it.path){current=newProject(it.file,it.name,0);current.localPath=it.path;current.linked=true;await save();activate();await history()}
     else await addAudio(it.file,it.name,0,it.handle||null);
-    window.dadamAutoReplace=true;try{await runAI('transcribe',$('convert'),'jobStatus')}finally{window.dadamAutoReplace=false}
-   }catch(e){status('recordStatus','건너뜀: '+it.name+' — '+e.message)}}
-  running=false;status('recordStatus','여러 파일 받아쓰기 끝 · 「최근 회의 기록」에서 하나씩 확인하세요.')}
- window.dadamQueue=items=>{queue.push(...items);runQueue()};
+    const p=current;window.dadamAutoReplace=true;try{await runAI('transcribe',$('convert'),'jobStatus')}finally{window.dadamAutoReplace=false}
+    it.pid=p?.id;if(p?.segments?.some(s=>s.text?.trim()&&!/^\[/.test(s.text))){it.st='ok';it.msg='발언 '+p.segments.length}else{it.st='fail';it.msg=($('jobStatus').textContent||'받아쓴 내용이 없습니다').slice(0,80)}
+   }catch(e){it.st='fail';it.msg=e.message.slice(0,80);status('recordStatus','건너뜀: '+it.name+' — '+e.message)}
+   finally{now=null;paintQ()}}
+  running=false;const f=all.filter(x=>x.st==='fail').length;status('recordStatus','여러 파일 받아쓰기 끝'+(f?' · 실패 '+f+'개는 목록의 「다시」로 다시 받아쓸 수 있습니다':' · 「최근 회의 기록」에서 하나씩 확인하세요.'))}
+ window.dadamQueue=items=>{for(const x of items){x.st='wait';x.msg='';all.push(x);queue.push(x)}paintQ();runQueue()};
  const AUD=/\.(mp3|m4a|wav|wma|aac|flac|ogg|amr|webm|mp4|mov|mkv|3gp|json|txt)$/i;
  addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files'))e.preventDefault()});
  addEventListener('drop',async e=>{const fs=[...(e.dataTransfer?.files||[])].filter(f=>AUD.test(f.name));if(!fs.length)return;
@@ -1413,4 +1429,333 @@ for(const sec of document.querySelectorAll('section.media')){
   btn.title='DADAM_MEMORY.md(전문용어·교정 이력)를 둘 폴더. 다른 AI와 같이 쓰는 공통 메모리 폴더를 고르면 같은 용어 사전을 함께 씁니다. 조사자료는 넣지 마세요.';
   btn.onclick=async()=>{try{const j=await (await fetch('memdir',{method:'POST'})).json();if(j.path){const m=await (await fetch('memory')).json().catch(()=>({}));if(m.text)await loadMem();else await saveMem();show();notice('메모리 위치: '+j.path+(m.text?' (그 폴더의 메모리를 불러왔습니다)':' (지금 메모리를 그 폴더에 저장했습니다)'))}}catch(e){notice('폴더를 바꾸지 못했습니다.')}};
   cell.append(btn,info);grid.append(cell);show()}
+})();
+
+/* ---------- 46. v0.4.3: 회의자료로 용어 힌트 · 무음 건너뛰고 듣기 · (PC) 유튜브 음성 받아 정밀 변환 ---------- */
+// 회의자료(문서)에서 회사명·계정과목·약어·자주 나온 말을 뽑아 이번 회의 받아쓰기·교정 힌트로 쓴다. 자료는 이 기기 안에서만 읽는다.
+const MT_STOP=new Set('그리고 그러나 하지만 또는 및 등의 대한 관련 경우 해당 다음 이상 이하 기준 내용 사항 여부 현재 당기 전기 합계 소계 기타 금액 단위 원 천원 백만원 억원 주석 참조 위의 아래 각각 따라 위하여 대하여 있는 없는 하는 되는 한다 있다 없다 된다 이다 같은 다른 모든 일부 회사 당사 년도 분기 반기 연도 페이지 별첨 첨부 목차'.split(' '));
+const MT_ACC=/(?:채권|채무|부채|자산|충당금|충당부채|손실|이익|비용|수익|차손|차익|사채|자본금|잉여금|원가|매출|대여금|차입금|선급금|미수금|미지급금|보증금|평가손익|처분손익|법인세|감가상각비|상각비|재고자산|투자주식|파생상품|리스부채|사용권자산|영업권|무형자산|유형자산)$/;
+function meetTermsFrom(text){
+ const t=String(text||'').replace(/\s+/g,' '),cnt=new Map(),pri=new Map(),add=(w,p=1)=>{w=w.trim().replace(/^[\s·,.()\[\]]+|[\s·,.()\[\]]+$/g,'');if(p>=4){const m=w.match(/^(.{2,}?)(와의|과의|에서|으로|의|와|과|은|는|이|가|을|를|에|로|도)$/);if(m&&(m[2].length>1||t.split(m[1]).length>2))w=m[1]} /* 조사는 떼되, '에스케이'처럼 이름 끝 글자는 다른 곳에도 그 이름이 나올 때만 */if(w.length<2||w.length>20||MT_STOP.has(w)||/^\d/.test(w))return;cnt.set(w,(cnt.get(w)||0)+1);pri.set(w,Math.max(pri.get(w)||0,p))};
+ for(const m of t.matchAll(/(?:㈜|\(주\)|주식회사)\s?([가-힣A-Za-z0-9&]{2,15})/g))add(m[1],5);
+ for(const m of t.matchAll(/([가-힣A-Za-z0-9&]{2,15})\s?(?:㈜|\(주\)|주식회사)/g))add(m[1],5);
+ for(const m of t.matchAll(/([가-힣]{2,10}(?:회계법인|법무법인|은행|증권|캐피탈|보험|공사|공단|위원회|감독원|거래소))/g))add(m[1],4);
+ for(const m of t.matchAll(/\b([A-Z][A-Za-z0-9&\-]{1,11})\b/g))if(/[A-Z].*[A-Z0-9]/.test(m[1])&&!/^(PAGE|NOTE|TOTAL)$/i.test(m[1]))add(m[1],3);
+ for(const m of t.matchAll(/[가-힣]{2,12}/g)){const w=m[0];if(MT_ACC.test(w))add(w,3);else if(w.length>=3)add(w,0)}
+ return [...cnt].filter(([w,c])=>(pri.get(w)||0)>0||c>=3).sort((a,b)=>(pri.get(b[0])*3+Math.min(b[1],10))-(pri.get(a[0])*3+Math.min(a[1],10))).map(x=>x[0]).filter((w,i,a)=>!a.some((o,j)=>j<i&&o.includes(w)&&o.length<=w.length+3)).slice(0,40);
+}
+async function zipTexts(buf,want){ // .docx·.xlsx·.pptx·.hwpx 안의 XML에서 글자만 꺼낸다 (외부 라이브러리 없이)
+ const dv=new DataView(buf),u8=new Uint8Array(buf);let e=u8.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('문서 형식을 읽지 못했습니다');
+ const n=dv.getUint16(e+10,true);let off=dv.getUint32(e+16,true);const out=[],td=new TextDecoder();
+ for(let i=0;i<n&&dv.getUint32(off,true)===0x02014b50;i++){
+  const method=dv.getUint16(off+10,true),csize=dv.getUint32(off+20,true),nl=dv.getUint16(off+28,true),xl=dv.getUint16(off+30,true),cl=dv.getUint16(off+32,true),lho=dv.getUint32(off+42,true),name=td.decode(u8.subarray(off+46,off+46+nl));off+=46+nl+xl+cl;
+  if(!want.test(name))continue;const st=lho+30+dv.getUint16(lho+26,true)+dv.getUint16(lho+28,true),data=u8.subarray(st,st+csize);
+  let x;if(method===0)x=td.decode(data);else if(method===8)x=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();else continue;
+  out.push([...x.matchAll(/<(?:\w+:)?t(?:\s[^>]*)?>([^<]*)<\/(?:\w+:)?t>/g)].map(m=>m[1]).join(' ').replace(/&#(\d+);/g,(m,d)=>String.fromCodePoint(+d)).replace(/&#x([\da-f]+);/gi,(m,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'"));
+ }
+ return out.join('\n');
+}
+let pdfLib=null;
+async function pdfText(buf){
+ if(!pdfLib){pdfLib=await import('./pdfjs/pdf.min.mjs');pdfLib.GlobalWorkerOptions.workerSrc=new URL('./pdfjs/pdf.worker.min.mjs',location.href).href}
+ const doc=await pdfLib.getDocument({data:new Uint8Array(buf),cMapUrl:new URL('./pdfjs/cmaps/',location.href).href,cMapPacked:true,isEvalSupported:false}).promise;let s='';
+ for(let i=1;i<=Math.min(doc.numPages,60);i++){const c=await (await doc.getPage(i)).getTextContent();s+=c.items.map(x=>x.str).join(' ')+'\n'}
+ return s;
+}
+async function docText(f){
+ const n=f.name.toLowerCase(),buf=await f.arrayBuffer();
+ if(/\.(txt|md|csv|tsv|json)$/.test(n))return new TextDecoder().decode(buf);
+ if(n.endsWith('.pdf'))return pdfText(buf);
+ if(n.endsWith('.docx'))return zipTexts(buf,/^word\/(document|footnotes|endnotes)\.xml$/);
+ if(n.endsWith('.xlsx'))return zipTexts(buf,/^xl\/(sharedStrings|worksheets\/sheet\d+)\.xml$/);
+ if(n.endsWith('.pptx'))return zipTexts(buf,/^ppt\/slides\/slide\d+\.xml$/);
+ if(n.endsWith('.hwpx'))return zipTexts(buf,/^Contents\/section\d+\.xml$/);
+ throw new Error(f.name+': 이 형식은 아직 못 읽습니다 (한글은 .hwpx로 저장하면 됩니다)');
+}
+(()=>{
+ // ① 회의자료 → 용어 힌트: 다음에 만드는 회의(녹음·파일 받아쓰기)에 붙고, 그 회의의 재검토·교정에도 계속 쓴다
+ let pend=[];try{pend=JSON.parse(lsGet('dadamMeetTerms','[]'))||[]}catch(e){}
+ window.dadamMeetTerms=()=>current?.terms?.length?current.terms:pend;
+ const _np=newProject;newProject=(...a)=>{const p=_np(...a);if(pend.length)p.terms=[...pend];return p};
+ const title=$('title');if(!title)return;
+ const box=make('div',undefined,'mtline'),btn=make('button','📎 회의자료','compact outline');btn.type='button';btn.title='회의자료(PDF·워드·엑셀·파워포인트·한글 hwpx·txt)를 고르면 회사명·계정과목·약어를 뽑아 받아쓰기 용어 힌트로 씁니다. 자료는 이 기기 안에서만 읽습니다.';
+ const info=make('span','','mtinfo'),clr=make('button','✕','compact outline');clr.type='button';clr.title='회의자료 용어 지우기';
+ const inp=document.createElement('input');inp.type='file';inp.multiple=true;inp.hidden=true;inp.accept='.pdf,.docx,.xlsx,.pptx,.hwpx,.txt,.md,.csv';
+ const paint=()=>{info.textContent=pend.length?'자료 용어 '+pend.length+'개: '+pend.slice(0,6).join(', ')+(pend.length>6?' …':''):'';info.title=pend.join(', ');clr.hidden=!pend.length};
+ btn.onclick=()=>inp.click();
+ clr.onclick=()=>{pend=[];lsSet('dadamMeetTerms','[]');paint()};
+ inp.onchange=async()=>{const fs=[...inp.files];inp.value='';if(!fs.length)return;info.textContent='자료 읽는 중…';let txt='',bad=[];
+  for(const f of fs){try{txt+='\n'+await docText(f)}catch(e){bad.push(e.message)}}
+  const t=meetTermsFrom(txt);pend=t;lsSet('dadamMeetTerms',JSON.stringify(t));paint();
+  if(current&&!(rec&&rec.state!=='inactive')&&current.segments?.length===0)current.terms=[...t];
+  if(bad.length)notice(bad.join(' / '));else if(!t.length)notice('자료에서 뽑을 용어를 찾지 못했습니다 (스캔 PDF는 글자가 없어 못 읽습니다).');
+ };
+ box.append(btn,info,clr,inp);title.after(box);paint();
+})();
+
+(()=>{
+ // ② 무음 건너뛰고 듣기: 스크립트 검토 재생 중 말이 없는 구간(1.5초 넘게)은 다음 발언 바로 앞으로 넘긴다
+ const a=$('reviewAudio'),pl=$('rvPlayer');if(!a||!pl)return;
+ const b=make('button','⏭','rvpbtn skipsil');b.type='button';b.title='무음 건너뛰고 듣기 (말 없는 구간을 넘깁니다)';
+ let on=lsGet('dadamSkipSil','0')==='1';const paint=()=>{b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))};paint();
+ b.onclick=()=>{on=!on;lsSet('dadamSkipSil',on?'1':'0');paint()};pl.append(b);
+ let cache=null,ck='';
+ const spans=()=>{const p=current;if(!p)return [];const k=p.id+':'+p.segments.length+':'+(p.diar?.length||0);if(k===ck)return cache;ck=k;
+  let S=Array.isArray(p.diar)&&p.diar.length?p.diar.map(d=>[d.start,d.end]):[];
+  const segs=p.segments.filter(s=>!/^\[/.test(s.text));
+  segs.forEach((s,i)=>{const nx=segs[i+1];S.push([s.start,s.end??Math.min(nx?nx.start:Infinity,s.start+Math.max(2,s.text.replace(/\s/g,'').length*.22))])}); // 끝 시각이 없으면 글자 수로 어림 (초당 약 4.5자)
+  S.sort((x,y)=>x[0]-y[0]);cache=S;return S};
+ window.dadamSkipGap=t=>{const S=spans();if(!S.length||S.some(([s,e])=>t>=s-.3&&t<e+.4))return null;const nx=S.find(([s])=>s>t);return nx&&nx[0]-t>1.5?Math.max(0,nx[0]-.3):null};
+ a.addEventListener('timeupdate',()=>{if(!on||a.paused||a.seeking)return;const to=window.dadamSkipGap(a.currentTime);if(to!==null)a.currentTime=to});
+})();
+
+(()=>{
+ // ③ PC판 유튜브: 자막이 없거나 더 정확한 스크립트가 필요하면, 영상을 끝까지 틀지 않고 음성만 받아 이 PC에서 정밀 변환(화자 정리 포함)
+ if(!isApp||typeof ytPanel==='undefined')return;
+ const tools=ytPanel.querySelector('.ytsTools');if(!tools)return;
+ const b=make('button','🎧 음성 받아 정밀 변환','compact btn-ai ytsDl');b.type='button';b.title='영상을 재생하지 않고 음성만 받아(RECORDING\\유튜브) 이 PC의 로컬 AI로 받아씁니다. 개인 이용 범위에서만 쓰세요.';
+ tools.prepend(b);
+ b.onclick=async()=>{
+  const vid=yt.vid;if(!vid)return ytInfo('먼저 유튜브 영상을 여세요.');
+  if(audioBusy||saving||(rec&&rec.state!=='inactive'))return ytInfo('녹음·변환이 끝난 뒤 다시 누르세요.');
+  if(!await mediaNotice())return;
+  b.disabled=true;ytInfo('음성 받는 중… (영상 길이에 따라 수십 초~몇 분)');
+  try{
+   const r=await (await fetch('ytaudio?v='+encodeURIComponent(vid))).json();if(r.error)throw new Error(r.error);
+   const blob=await (await fetch('file?path='+encodeURIComponent(r.path))).blob(),f=new File([blob],r.name);
+   const t0=(yt.w?.getTitle?.()||'').replace(/ - YouTube$/,'')||r.name.replace(/\s*\[[\w-]{11}\]\.\w+$/,'');
+   if(!$('title').value.trim())$('title').value=t0;
+   current=newProject(f,r.name,0);current.localPath=r.path;current.linked=true;current.url='https://www.youtube.com/watch?v='+vid;await save();activate();await history();
+   ytInfo('받은 음성: '+r.path+' · 정밀 변환을 시작합니다');
+   audioBusy=false;await runAI('transcribe',$('convert'),'jobStatus');
+  }catch(e){ytInfo(e.message+' · 자막이 있으면 위 목록을 「다담노트에 저장」하거나, 녹음으로 받아쓸 수 있습니다.')}
+  finally{b.disabled=false}
+ };
+})();
+
+/* ---------- 47. v0.4.4 (티로·클로바노트·다글로·하이노터 참고): 회의 맥락 · 요약 템플릿 · 질문하기(근거 시각) · 키워드 · 마인드맵 · 모든 회의 검색/건별 묶기 · 비밀번호 파일 ---------- */
+(()=>{
+ const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const nm=(p,s)=>p.speakers.find(x=>x.id===s.speaker)?.name||'미지정';
+ const segsOf=p=>(p?.segments||[]).filter(s=>s.text?.trim()&&!/^\[/.test(s.text));
+ const hasKey=()=>!!$('geminiKey')?.value.trim();
+ const seekTo=t=>{const a=$('reviewAudio');if(!a)return;a.currentTime=Math.max(0,+t||0);a.play().catch(()=>{});const i=current?.segments.findIndex((s,k,arr)=>s.start<=t&&(!arr[k+1]||arr[k+1].start>t));const el=document.querySelectorAll('#segments .seg')[i];el?.scrollIntoView({block:'center',behavior:'smooth'})};
+ const tsec=s=>{const m=String(s).match(/(\d+):(\d{2})(?::(\d{2}))?/);if(!m)return null;return m[3]!==undefined?(+m[1])*3600+(+m[2])*60+(+m[3]):(+m[1])*60+(+m[2])};
+ const linkTimes=(el,text)=>{el.replaceChildren();String(text).split(/(\[?\(?\d{1,2}:\d{2}(?::\d{2})?\)?\]?)/).forEach(part=>{const t=/^\[?\(?\d{1,2}:\d{2}/.test(part)?tsec(part):null;if(t===null){el.append(document.createTextNode(part));return}const b=make('button',part.replace(/[\[\]()]/g,''),'tlink');b.type='button';b.title='이 부분 듣기';b.onclick=()=>seekTo(t);el.append(b)})};
+ window.dadamEsc=esc;
+
+ /* ⑦ 회의 맥락: 참석자·회사·주제를 한 줄로 → 받아쓰기·교정 힌트 맨 앞에 (회의자료 용어와 함께) */
+ let ctx=lsGet('dadamMeetCtx','');
+ const ctxTerms=c=>String(c||'').split(/[,，·/\n]+/).map(x=>x.trim()).filter(x=>x.length>=2&&x.length<=20);
+ const _mt=window.dadamMeetTerms;
+ window.dadamMeetTerms=()=>[...ctxTerms(current?.context!==undefined?current.context:ctx),...(_mt?_mt():[])];
+ const _np=newProject;newProject=(...a)=>{const p=_np(...a);if(ctx)p.context=ctx;return p};
+ const line=document.querySelector('.mtline');
+ if(line){const ci=document.createElement('input');ci.className='mtctx';ci.placeholder='참석자·회사·주제 (쉼표로)';ci.value=ctx;ci.title='예: 김OO 이사, 티에스모스트, 매출인식 대면조사 → 이름·회사·주제를 받아쓰기 힌트로 씁니다';
+  ci.onchange=()=>{ctx=ci.value.trim();lsSet('dadamMeetCtx',ctx);if(current&&!current.segments?.length){current.context=ctx;save().catch(()=>{})}};line.prepend(ci)}
+
+ /* ② 요약 템플릿 */
+ const TPL={
+  general:{name:'일반 회의록',heads:['요약 (5줄 이내)','결정사항 (숫자·날짜는 그대로)','할 일 (표: 할 일 | 담당 | 기한)','다음 안건','보류·추가 확인 필요사항']},
+  qa:{name:'문답서',heads:['문답(질문→답변 순서대로)','답변이 불명확하거나 추가 확인할 사항']},
+  inspect:{name:'대면조사 회의록',heads:['조사 개요(일시·참석자·대상)','확인된 사실관계(금액·날짜 포함)','회사 소명 요지','추가 요청자료','제출기한·후속 일정','검토 의견(쟁점)']},
+  custom:{name:'나만의 템플릿',heads:null}
+ };
+ const customHeads=()=>lsGet('dadamTplCustom','요약\n쟁점\n결론\n할 일').split('\n').map(x=>x.trim()).filter(Boolean);
+ const sumBtn=$('summary');
+ if(sumBtn){
+  const sel=document.createElement('select');sel.id='sumTpl';sel.className='compact';sel.title='AI 요약 형식';
+  for(const [k,v] of Object.entries(TPL)){const o=document.createElement('option');o.value=k;o.textContent=v.name;sel.append(o)}
+  sel.value=lsGet('dadamTpl','general');
+  const ed=make('button','✎','compact outline');ed.type='button';ed.title='나만의 템플릿 항목 고치기';ed.hidden=sel.value!=='custom';
+  sel.onchange=()=>{lsSet('dadamTpl',sel.value);ed.hidden=sel.value!=='custom'};
+  ed.onclick=()=>{const d=document.createElement('dialog');d.className='ask';const ta=document.createElement('textarea');ta.rows=6;ta.value=customHeads().join('\n');ta.style.width='100%';
+   const ok=make('button','저장','primary compact'),no=make('button','닫기','compact outline'),row=make('div',undefined,'askrow');row.append(no,ok);
+   d.append(make('p','항목을 한 줄에 하나씩 적으세요.'),ta,row);document.body.append(d);d.showModal();no.onclick=()=>{d.close();d.remove()};ok.onclick=()=>{lsSet('dadamTplCustom',ta.value);d.close();d.remove()}};
+  sumBtn.before(sel,ed);
+  sumBtn.onclick=()=>tplSummary(sel.value);
+ }
+ function localTpl(p,k){ // Gemini 없이: 스크립트 원문 문장을 항목별로 골라 붙인다 (요약문을 지어내지 않음)
+  const S=segsOf(p),L=s=>'- ('+fmt(s.start)+') '+nm(p,s)+': '+(s.text.length>140?s.text.slice(0,140)+'…':s.text)+((s.lp??0)<-0.8?' (?)':'');
+  const pick=(re,n)=>S.filter(s=>re.test(s.text)).slice(0,n).map(L);
+  const AMT=/\d[\d,.]*\s*(?:억|만|천|백만|원|%)|[일이삼사오육칠팔구십백천]+\s*(?:억|만)\s*원/,DEC=/하기로|결정|합의|확정|결론/,TODO=/제출|요청|보완|확인하겠|드리겠|해\s?주시|바랍니다|부탁|까지\s|기한/,DUE=/\d+\s*월\s*\d+\s*일|\d+일까지|까지|기한|다음\s*주|이번\s*주/;
+  const kw=meetTermsFrom(S.map(s=>s.text).join(' ')).slice(0,8);
+  const qa=[];for(let i=0;i<S.length&&qa.length<40;i++){if(isQuestion(S[i].text)){qa.push('Q '+L(S[i]).slice(2));const a=S[i+1];if(a&&a.speaker!==S[i].speaker){qa.push('A '+L(a).slice(2));i++}}}
+  const out=['['+TPL[k].name+' · 내 PC 자동 정리: 스크립트 원문 문장을 항목별로 골랐습니다. 원음과 대조해 주세요]',''];
+  const sec=(h,arr)=>{out.push('■ '+h);out.push(...(arr.length?arr:['- (해당 발언을 찾지 못함)']));out.push('')};
+  if(k==='qa'){sec('문답',qa);sec('추가 확인',pick(/모르겠|확인해\s?보|추후|나중에|자료를 보고/,10))}
+  else if(k==='inspect'){sec('조사 개요',['- 제목: '+p.title,'- 참석자: '+(p.context||p.speakers.map(x=>x.name).join(', '))]);sec('확인된 사실관계(금액·날짜)',pick(AMT,15));sec('회사 소명 요지',S.filter(s=>!isQuestion(s.text)&&/때문|이유|사실|당시|관행|계약|판단/.test(s.text)).slice(0,10).map(L));sec('추가 요청자료',pick(/자료|증빙|계약서|내역|명세|제출/,12));sec('제출기한·후속 일정',pick(DUE,10));sec('검토 의견(쟁점)',['- 주요 용어: '+kw.join(', ')])}
+  else if(k==='custom'){const hs=customHeads();for(const h of hs)sec(h,[]);out.push('※ 나만의 템플릿은 Gemini 키가 있을 때 항목별 문장으로 채웁니다. 지금은 아래 핵심 문장을 참고하세요.','');sec('금액·숫자',pick(AMT,10));sec('결정·요청',pick(new RegExp(DEC.source+'|'+TODO.source),10))}
+  else{sec('주요 주제',kw.length?['- '+kw.join(', ')]:[]);sec('결정사항',pick(DEC,10));sec('할 일 (담당·기한은 원문 확인 필요)',pick(TODO,12));sec('다음 안건',pick(/다음\s*(?:회의|번\s|시간에)|차기|다음에\s*(?:다시|논의|보)|추후\s*논의/,8));sec('보류·추가 확인',pick(/추후|나중에|보류|다시\s*논의|확인해\s?보/,8))}
+  sec('원음과 대조할 숫자',S.filter(s=>/\d/.test(s.text)||AMT.test(s.text)).slice(0,20).map(L));
+  return out.join('\n');
+ }
+ async function tplSummary(k){
+  const p=current;if(!p)return;const st=t=>status('summaryStatus',t);
+  if(!segsOf(p).length)return st('요약할 스크립트가 없습니다.');
+  const heads=k==='custom'?customHeads():TPL[k].heads;
+  const put=async(r,msg)=>{if(current!==p)return;const mm=String(p.notes||'').match(/\n*■ 메모 정리 \([^)]*\)[\s\S]*$/);p.notes=r+(mm?'\n\n'+mm[0].trim():'');$('notes').value=p.notes;await save(p);writeScript(p);st(msg)}; // 메모 정리는 남긴다
+  if(!hasKey())return put(localTpl(p,k),TPL[k].name+' 완료 (내 PC 자동 정리 · Gemini 키를 연결하면 문장으로 정리합니다)');
+  try{await geminiReady('Google Gemini에 현재 스크립트(글자)를 보내 「'+TPL[k].name+'」 형식으로 정리할까요? 기밀 자료는 보내지 마세요.')}catch(e){return st(e.message)}
+  st('「'+TPL[k].name+'」 정리 중…');
+  const prompt=tplPrompt(p,k);
+  try{const r=await geminiCall([{text:prompt}],{temperature:0.1});await put(r,TPL[k].name+' 완료 (Gemini · 근거 시각을 원음과 대조해 주세요)')}
+  catch(e){if(!/오류 (429|5\d\d)|시간 초과|Failed to fetch/.test(e.message))return st('요약 실패: '+e.message);await put(localTpl(p,k),'Gemini 혼잡('+e.message+')으로 내 PC 자동 정리로 만들었습니다.')}
+ }
+ function tplPrompt(p,k,text){const heads=k==='custom'?customHeads():TPL[k].heads;
+  return '다음은 한국어 회의 스크립트입니다'+(p.context?' (회의 맥락: '+p.context+')':'')+'. 아래 항목 순서대로 한국어로 정리하세요.\n항목: '+heads.map((h,i)=>(i+1)+'. '+h).join(' / ')
+   +'\n규칙: 스크립트에 없는 사실은 쓰지 말 것. 받아쓰기가 잘못된 것 같은 낱말은 고치지 말고 그대로 둔 채 옆에 (?)를 붙일 것. 담당자·기한이 스크립트에서 분명하지 않으면 추측하지 말고 "확인 필요"라고 쓸 것. 금액·숫자·날짜는 스크립트 표기 그대로. 각 문장 끝에 근거 발언 시각을 [mm:ss]로 적을 것. 해당 내용이 없으면 "(언급 없음)".'+(k==='qa'?' 문답은 "Q: …" "A: …" 줄로 질문 순서대로 빠짐없이.':'')+'\n각 항목 제목은 "■ 항목명" 한 줄로. 맨 끝에 "■ 원음과 대조할 숫자" 항목을 두고 스크립트에 나온 금액·숫자·날짜를 시각과 함께 빠짐없이 나열할 것.\n\n'+(text||transcript());}
+
+ /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
+ const bar=typeof reviewBar==='function'?reviewBar():null;
+ const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='건명';cs.title='심사 건명 (같은 건명끼리 회의 목록에서 묶어 봅니다)';cs.setAttribute('list','caseList');
+ const dl=document.createElement('datalist');dl.id='caseList';
+ cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
+ const kws=make('span',undefined,'kwchips');kwl.append(cs,dl,kws);
+ const ask=document.createElement('input');ask.type='search';ask.className='rvask';ask.placeholder='❓ 이 회의에 질문 (Enter)';ask.title='예: 제출기한은? 금액 얘기한 곳은? · 답마다 근거 발언 시각을 눌러 들을 수 있습니다';
+ const mmBtn=make('button','🧠 마인드맵','compact outline');mmBtn.type='button';mmBtn.title='주제 → 논점 → 근거 발언으로 한눈에 (가지를 누르면 그 부분 재생)';
+ const ans=make('div','','rvans');ans.hidden=true;
+ if(bar){bar.append(mmBtn);bar.after(kwl);kwl.after(ask);ask.after(ans)}
+ const paintKw=()=>{const p=current;kws.replaceChildren();if(!p)return;cs.value=p.caseName||'';
+  store('projects','getAll').then(ps=>{dl.replaceChildren(...[...new Set(ps.map(x=>x.caseName).filter(Boolean))].map(v=>{const o=document.createElement('option');o.value=v;return o}))}).catch(()=>{});
+  const S=segsOf(p);if(!S.length)return;
+  const words=meetTermsFrom(S.map(s=>s.text).join(' ')).slice(0,12);
+  for(const w of words){const b=make('button',w,'kwchip');b.type='button';b.title='「'+w+'」 나온 곳 찾기';b.onclick=()=>{const q=document.querySelector('#rvBar .rvsearch');if(q){q.value=w;q.dispatchEvent(new Event('input'));if(typeof nextHit==='function')nextHit()}};kws.append(b)}
+ };
+ if(typeof renderReview==='function'){const _rr=renderReview;renderReview=(...a)=>{const r=_rr(...a);try{paintKw();ans.hidden=true}catch(e){}return r}}
+ const STOPQ=/^(이|그|저|어떤|무엇|뭐|언제|어디|누구|얼마|있나요|있었나요|했나요|인가요|입니까|회의|얘기|이야기|부분|내용|관련|대해|대한|알려줘|알려|주세요|찾아|어디서|곳|말한|나온|했던|했어|했지)$/;
+ function localAnswer(p,q){
+  const S=segsOf(p);let re=null;
+  if(/금액|얼마|원\b|억|숫자/.test(q))re=/\d[\d,.]*\s*(?:억|만|천|백만|원|%)|[일이삼사오육칠팔구십백천]+\s*(?:억|만)/;
+  else if(/기한|언제까지|마감|일정|날짜/.test(q))re=/\d+\s*월\s*\d+\s*일|까지|기한|다음\s*주|이번\s*주/;
+  else if(/결정|합의|결론/.test(q))re=/하기로|결정|합의|확정|결론/;
+  else if(/요청|제출|자료/.test(q))re=/제출|요청|자료|보완|증빙/;
+  const toks=q.replace(/[?？.!,]/g,' ').split(/\s+/).map(w=>w.replace(/(은|는|이|가|을|를|에|에서|의|로|으로|와|과|도|만)$/,'')).filter(w=>w.length>=2&&!STOPQ.test(w));
+  const sc=S.map(s=>({s,v:(re&&re.test(s.text)?3:0)+toks.reduce((a,w)=>a+(s.text.includes(w)?2:0),0)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v||a.s.start-b.s.start).slice(0,6).sort((a,b)=>a.s.start-b.s.start);
+  return sc.length?'관련 발언 '+sc.length+'곳 (내 PC에서 찾음 · 원문 그대로):\n'+sc.map(x=>'['+fmt(x.s.start)+'] '+nm(p,x.s)+': '+x.s.text).join('\n'):'관련 발언을 찾지 못했습니다. 다른 낱말로 물어보세요.';
+ }
+ ask.onkeydown=async e=>{if(e.key!=='Enter')return;e.preventDefault();const q=ask.value.trim(),p=current;if(!q||!p)return;ans.hidden=false;
+  if(!hasKey()){linkTimes(ans,localAnswer(p,q));return}
+  try{await geminiReady('질문과 현재 스크립트(글자)를 Google Gemini에 보내 답을 받을까요? 기밀 자료는 보내지 마세요.')}catch(x){linkTimes(ans,localAnswer(p,q));return}
+  ans.textContent='답 찾는 중…';
+  try{const r=await geminiCall([{text:'아래 회의 스크립트만 근거로 질문에 한국어로 짧게 답하세요. 스크립트에 없으면 "스크립트에 없음"이라고 하세요. 근거가 된 발언의 시각을 문장마다 [mm:ss]로 붙이세요. 금액·숫자는 스크립트 표기 그대로.\n질문: '+q+'\n\n'+transcript()}],{temperature:0});if(current===p)linkTimes(ans,'Gemini 답 (근거 시각을 눌러 원음 확인):\n'+r)}
+  catch(x){if(current===p)linkTimes(ans,'Gemini 오류('+x.message+') → '+localAnswer(p,q))}
+ };
+ // ⑥ 마인드맵
+ function localTopics(p){const S=segsOf(p),words=meetTermsFrom(S.map(s=>s.text).join(' ')).slice(0,7),used=new Set();
+  return words.map(w=>({name:w,points:S.filter(s=>s.text.includes(w)&&!used.has(s.id)).slice(0,4).map(s=>{used.add(s.id);return {text:s.text.length>46?s.text.slice(0,46)+'…':s.text,t:s.start}})})).filter(x=>x.points.length)}
+ function drawMap(p,topics){
+  const d=document.createElement('dialog');d.className='ask mmdlg';const W=980,rowH=26;let n=topics.reduce((a,t)=>a+Math.max(1,t.points.length),0),H=Math.max(160,n*rowH+30);
+  let svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" font-family="sans-serif" font-size="12">';
+  const rx=10,ry=H/2;svg+='<rect x="'+rx+'" y="'+(ry-16)+'" width="170" height="32" rx="8" fill="#ac4c37"/><text x="'+(rx+85)+'" y="'+(ry+4)+'" fill="#fff" text-anchor="middle" font-weight="700">'+esc(p.title.slice(0,14))+'</text>';
+  let y=15;topics.forEach((tp,i)=>{const k=Math.max(1,tp.points.length),ty=y+k*rowH/2,tx=230;
+   svg+='<path d="M180 '+ry+' C205 '+ry+' 205 '+ty+' '+tx+' '+ty+'" stroke="#c9a99f" fill="none"/><rect x="'+tx+'" y="'+(ty-13)+'" width="150" height="26" rx="13" fill="#f4e7e2" stroke="#ac4c37"/><text x="'+(tx+75)+'" y="'+(ty+4)+'" text-anchor="middle" font-weight="700" fill="#6b2d20">'+esc(tp.name.slice(0,12))+'</text>';
+   tp.points.forEach((pt,j)=>{const py=y+j*rowH+rowH/2;svg+='<path d="M380 '+ty+' C400 '+ty+' 400 '+py+' 420 '+py+'" stroke="#d8cfca" fill="none"/><g class="mmleaf" data-t="'+(+pt.t||0)+'" style="cursor:pointer"><text x="424" y="'+(py+4)+'" fill="#334"><tspan fill="#ac4c37">'+fmt(+pt.t||0)+'</tspan>  '+esc(pt.text)+'</text></g>'});
+   y+=k*rowH});
+  svg+='</svg>';
+  const box=make('div',undefined,'mmbox');box.innerHTML=svg;
+  const row=make('div',undefined,'askrow'),png=make('button','이미지로 저장','compact outline'),cl=make('button','닫기','compact outline');row.append(png,cl);
+  d.append(make('p','마인드맵 · 가지(시각)를 누르면 그 부분부터 재생'),box,row);document.body.append(d);d.showModal();
+  box.querySelectorAll('.mmleaf').forEach(g=>g.onclick=()=>{d.close();d.remove();seekTo(+g.dataset.t)});
+  cl.onclick=()=>{d.close();d.remove()};
+  png.onclick=()=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=W*2;c.height=H*2;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>download(b,(p.title||'회의')+'_마인드맵.png'),'image/png')};img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)};
+ }
+ mmBtn.onclick=async()=>{const p=current;if(!p||!segsOf(p).length)return info('스크립트가 없습니다.');
+  if(!hasKey())return drawMap(p,localTopics(p));
+  try{await geminiReady('스크립트(글자)를 Google Gemini에 보내 주제별 마인드맵을 만들까요? (키가 없거나 취소하면 내 PC에서 용어 기준으로 만듭니다)','보내기','내 PC로')}catch(e){return drawMap(p,localTopics(p))}
+  info('마인드맵 만드는 중…');
+  try{const out=JSON.parse(await geminiCall([{text:'회의 스크립트를 주제 3~7개로 묶고, 주제마다 핵심 논점 2~4개를 25자 이내로 쓰고, 논점마다 근거 발언 시각(초, 숫자)을 t로 주세요. 스크립트에 없는 내용 금지.\n\n'+p.segments.map(s=>Math.round(s.start)+'초 '+nm(p,s)+': '+s.text).join('\n')}],{temperature:0,responseMimeType:'application/json',responseSchema:{type:'object',properties:{topics:{type:'array',items:{type:'object',properties:{name:{type:'string'},points:{type:'array',items:{type:'object',properties:{text:{type:'string'},t:{type:'number'}},required:['text','t']}}},required:['name','points']}}},required:['topics']}}));
+   info('');drawMap(p,(out.topics||[]).filter(x=>x.points?.length))}
+  catch(e){info('Gemini 오류('+e.message+') → 내 PC에서 만든 마인드맵');drawMap(p,localTopics(p))}
+ };
+
+ /* ① 모든 회의 검색 + 건명별 묶기 (최근 회의 기록 위) */
+ const hist=$('history');
+ if(hist){
+  const top=make('div',undefined,'hsearch'),q=document.createElement('input');q.type='search';q.placeholder='🔎 모든 회의에서 검색';q.title='모든 회의의 스크립트·제목·메모에서 찾습니다 (Enter)';
+  const cf=document.createElement('select');cf.title='건명별로 보기';const res=make('div',undefined,'hresults');res.hidden=true;
+  top.append(q,cf);hist.before(top,res);
+  let FILTER='';
+  const fillCases=ps=>{const cur=cf.value;cf.replaceChildren();const o0=document.createElement('option');o0.value='';o0.textContent='전체 건';cf.append(o0);
+   for(const v of [...new Set(ps.map(x=>x.caseName).filter(Boolean))].sort()){const o=document.createElement('option');o.value=v;o.textContent=v;cf.append(o)}cf.value=[...cf.options].some(o=>o.value===cur)?cur:'';cf.hidden=cf.options.length<2};
+  const _h=history;history=async(...a)=>{const r=await _h(...a);try{const ps=await store('projects','getAll');ps.sort((a,b)=>b.created.localeCompare(a.created));fillCases(ps);
+   const rows=[...hist.querySelectorAll('.hrow')];rows.forEach((row,i)=>{const p=ps[i];if(!p)return;row.hidden=!!FILTER&&p.caseName!==FILTER;if(p.caseName&&!row.querySelector('.hcase')){const t=make('span',p.caseName,'hcase');row.querySelector('.htitle')?.before(t)}})}catch(e){}return r};
+  cf.onchange=()=>{FILTER=cf.value;history()};
+  const openAt=async(p,t)=>{if(audioBusy||saving||(rec&&rec.state!=='inactive'))return notice('현재 작업 완료 후 열어주세요.');p.blob=await store('audio','get',p.id)||await linkedBlob(p)||new Blob([]);current=p;activate();show('review');setTimeout(()=>seekTo(t),300)};
+  const run=async()=>{const w=q.value.trim();res.replaceChildren();if(w.length<2){res.hidden=true;return}
+   const ps=(await store('projects','getAll')).filter(p=>!FILTER||p.caseName===FILTER).sort((a,b)=>b.created.localeCompare(a.created));let n=0;
+   for(const p of ps){const hits=(p.segments||[]).filter(s=>s.text?.includes(w));const inMeta=(p.title||'').includes(w)||(p.notes||'').includes(w);if(!hits.length&&!inMeta)continue;
+    const g=make('div',undefined,'hrgroup');g.append(make('strong',(p.caseName?'['+p.caseName+'] ':'')+p.title+' · '+(hits.length?hits.length+'곳':'제목·메모'),'hrtitle'));
+    for(const s of hits.slice(0,5)){const i=s.text.indexOf(w),snip=(i>20?'…':'')+s.text.slice(Math.max(0,i-20),i+w.length+30);const b=make('button',undefined,'hrhit');b.type='button';b.append(make('span',fmt(s.start),'time'),document.createTextNode(' '+snip));b.onclick=()=>openAt(p,s.start);g.append(b)}
+    if(hits.length>5)g.append(make('small','외 '+(hits.length-5)+'곳 (열어서 검색)'));if(!hits.length){const b=make('button','열기','hrhit');b.type='button';b.onclick=()=>openAt(p,0);g.append(b)}
+    res.append(g);if(++n>=30)break}
+   if(!n)res.append(make('p','「'+w+'」 결과가 없습니다.','hint'));res.hidden=false};
+  q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run()}};q.addEventListener('search',()=>{if(!q.value)res.hidden=true});
+  history().catch(()=>{});
+ }
+
+ /* ⑤ 비밀번호 걸린 회의록 파일 (서버 없이 이 파일 하나로: AES-256-GCM, 비밀번호→PBKDF2 25만 회) */
+ const grid=document.querySelector('#saveMenu .savegrid');
+ if(grid){const b=make('button','🔒 비밀번호 회의록 (HTML)','outline');b.id='exportLocked';b.title='비밀번호를 아는 사람만 열 수 있는 회의록 파일 한 개로 저장합니다 (인터넷 없이 브라우저로 열림)';grid.append(b);
+  b.onclick=()=>{const p=current;if(!p)return status('saveStatus','회의를 먼저 선택하세요.');
+   const d=document.createElement('dialog');d.className='ask';const p1=document.createElement('input'),p2=document.createElement('input');p1.type=p2.type='password';p1.placeholder='비밀번호 (8자 이상)';p2.placeholder='비밀번호 확인';p1.autocomplete=p2.autocomplete='new-password';
+   const msg=make('p','','status'),ok=make('button','저장','primary compact'),no=make('button','취소','compact outline'),row=make('div',undefined,'askrow');row.append(no,ok);
+   d.append(make('p','비밀번호를 정하세요. 잊으면 파일을 열 수 없습니다. 비밀번호는 파일과 따로 전달하세요.'),p1,p2,msg,row);document.body.append(d);d.showModal();p1.focus();
+   no.onclick=()=>{d.close();d.remove()};
+   ok.onclick=async()=>{if(p1.value.length<8)return msg.textContent='8자 이상으로 정하세요.';if(p1.value!==p2.value)return msg.textContent='두 비밀번호가 다릅니다.';
+    try{const blob=await lockedHtml(p,p1.value);download(blob,(p.title||'회의록')+'_잠금.html');status('saveStatus','비밀번호 회의록을 저장했습니다.');d.close();d.remove()}catch(e){msg.textContent='저장 실패: '+e.message}}}}
+ async function lockedHtml(p,pw){
+  const body='<h1>'+esc(p.title)+'</h1><p class="m">'+esc(new Date(p.created).toLocaleString('ko-KR'))+(p.caseName?' · '+esc(p.caseName):'')+(p.context?' · '+esc(p.context):'')+'</p>'
+   +(p.notes?'<h2>요약</h2><pre>'+esc(p.notes)+'</pre>':'')+'<h2>스크립트</h2>'+segsOf(p).map(s=>'<p><b>'+fmt(s.start)+' '+esc(nm(p,s))+'</b> '+esc(s.text)+'</p>').join('');
+  const enc=new TextEncoder(),salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt']);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(body)));
+  const b64=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)};
+  const html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>잠긴 회의록</title><style>body{font-family:sans-serif;max-width:820px;margin:30px auto;padding:0 16px;line-height:1.6;color:#223}#g{text-align:center;margin-top:80px}input{padding:8px;width:240px}button{padding:8px 14px}pre{white-space:pre-wrap;background:#f6f3f1;padding:10px;border-radius:6px}.m{color:#778}b{color:#ac4c37}</style></head><body><div id="g"><h2>🔒 다담노트 회의록</h2><p>비밀번호를 넣으세요.</p><input id="pw" type="password" autofocus> <button id="go">열기</button><p id="e" style="color:#b4472f"></p></div><div id="c"></div><script>'
+   +'const D={s:"'+b64(salt)+'",i:"'+b64(iv)+'",c:"'+b64(ct)+'"};const u=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));'
+   +'async function openIt(){try{const k0=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw.value),"PBKDF2",false,["deriveKey"]);const k=await crypto.subtle.deriveKey({name:"PBKDF2",salt:u(D.s),iterations:250000,hash:"SHA-256"},k0,{name:"AES-GCM",length:256},false,["decrypt"]);'
+   +'const t=new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(D.i)},k,u(D.c)));g.remove();c.innerHTML=t}catch(x){e.textContent="비밀번호가 맞지 않습니다."}}'
+   +'go.onclick=openIt;pw.onkeydown=x=>{if(x.key==="Enter")openIt()};</'+'script></body></html>';
+  return new Blob([html],{type:'text/html;charset=utf-8'});
+ }
+ window.dadamTplPrompt=tplPrompt;window.dadamTplName=k=>TPL[k]?.name||k;window.dadamLockedHtml=lockedHtml;window.dadamLocalTpl=localTpl;window.dadamLocalAnswer=localAnswer;window.dadamLocalTopics=localTopics;
+})();
+
+/* ---------- 48. v0.4.5: 메모 살리기(녹음 중 짧은 메모 → 근거 시각이 붙은 문장) · 외부 AI용 복사 ---------- */
+(()=>{
+ const nm=(p,s)=>p.speakers.find(x=>x.id===s.speaker)?.name||'미지정';
+ const segsOf=p=>(p?.segments||[]).filter(s=>s.text?.trim()&&!/^\[/.test(s.text));
+ // 이 회의에 붙은 메모(📝)와 그 메모를 쓴 시각(녹음 기준 초). 예전 메모는 만든 시각으로 어림한다.
+ async function memosOf(p){const all=await store('settings','get','memos').catch(()=>[])||[];const t0=Date.parse(p.created)||0;
+  return all.filter(m=>m.ctx?.key===p.id&&m.text?.trim()).map(m=>({text:m.text.trim(),at:Number.isFinite(m.at)?m.at:Math.max(0,((m.created||t0)-t0)/1000),est:!Number.isFinite(m.at)})).sort((a,b)=>a.at-b.at)}
+ const near=(p,t)=>segsOf(p).filter(s=>s.start>=t-75&&s.start<=t+20); // 메모는 들은 뒤에 적으므로 앞쪽을 넓게
+ const line=(p,s)=>'['+fmt(s.start)+'] '+nm(p,s)+': '+s.text;
+ async function reviveMemos(){
+  const p=current;if(!p)return;const st=t=>status('summaryStatus',t);
+  const ms=await memosOf(p);if(!ms.length)return st('이 회의에 붙은 메모가 없습니다. 녹음 중 오른쪽 📝 메모에 짧게 적어 두면 여기서 문장으로 살립니다.');
+  const put=async(txt,msg)=>{if(current!==p)return;const head='■ 메모 정리 ('+new Date().toLocaleString('ko-KR')+')';p.notes=(p.notes?p.notes.replace(/\n*■ 메모 정리 \([^)]*\)[\s\S]*$/,'')+'\n\n':'')+head+'\n'+txt;$('notes').value=p.notes;await save(p);writeScript(p);st(msg)};
+  const local=()=>ms.map(m=>'- 메모 ['+fmt(m.at)+(m.est?' 어림':'')+'] '+m.text+'\n'+(near(p,m.at).slice(-4).map(s=>'    '+line(p,s)).join('\n')||'    (그 시각 앞뒤 발언 없음)')).join('\n');
+  if(!$('geminiKey')?.value.trim())return put(local(),'메모 '+ms.length+'개 정리 (내 PC: 메모 아래에 그 시각 앞뒤 발언 원문을 붙였습니다)');
+  try{await geminiReady('메모 '+ms.length+'개와 그 시각 앞뒤 스크립트(글자)를 Google Gemini에 보내 완성된 문장으로 바꿀까요? 기밀 자료는 보내지 마세요.','보내기','내 PC로')}catch(e){return put(local(),'메모 '+ms.length+'개 정리 (내 PC)')}
+  st('메모 살리는 중…');
+  const prompt='회의 중 사람이 짧게 적은 메모를, 그 시각 앞뒤 발언만 근거로 완성된 한국어 문장(1~2문장)으로 바꾸세요.\n규칙: 발언에 없는 내용은 쓰지 말 것. 숫자·금액·날짜·이름은 발언 표기 그대로. 근거가 된 발언 시각을 [mm:ss]로 붙일 것. 근거를 찾지 못하면 메모를 그대로 두고 "(근거 발언 확인 필요)"라고 쓸 것.\n출력: 메모마다 "- 메모: <원래 메모>\\n  → <완성 문장>" 형식.\n\n'
+   +ms.map((m,i)=>'#'+(i+1)+' 메모('+fmt(m.at)+'): '+m.text+'\n'+near(p,m.at).map(s=>line(p,s)).join('\n')).join('\n\n');
+  try{const r=await geminiCall([{text:prompt}],{temperature:0});await put(r,'메모 '+ms.length+'개를 문장으로 살렸습니다 (Gemini · 근거 시각을 원음과 대조해 주세요)')}
+  catch(e){await put(local(),'Gemini 오류('+e.message+') → 내 PC 정리로 대신했습니다')}
+ }
+ // 외부 AI용 복사: 고른 요약 템플릿 지시문 + 스크립트를 한 번에 복사 → Claude·ChatGPT 등에 붙여 넣기 (Gemini 키 없이)
+ async function copyForAI(){
+  const p=current;if(!p||!segsOf(p).length)return status('summaryStatus','복사할 스크립트가 없습니다.');
+  if(!await ask('스크립트 전체를 복사합니다. 외부 AI(Claude·ChatGPT 등)에 붙여 넣으면 그 회사 서버로 전송됩니다. 기밀·조사자료가 아닌지 확인하셨나요?','복사','취소'))return;
+  const k=$('sumTpl')?.value||'general',txt=window.dadamTplPrompt?window.dadamTplPrompt(p,k):transcript();
+  let ok=false;try{await navigator.clipboard.writeText(txt);ok=true}catch(e){}
+  if(!ok){const ta=document.createElement('textarea');ta.value=txt;ta.style.cssText='position:fixed;left:-9999px';document.body.append(ta);ta.select();try{ok=document.execCommand('copy')}catch(e){}ta.remove()}
+  status('summaryStatus',ok?'「'+(window.dadamTplName?.(k)||k)+'」 지시문 + 스크립트를 복사했습니다 ('+txt.length.toLocaleString()+'자). 외부 AI 대화창에 붙여 넣으세요.':'복사하지 못했습니다. 다시 눌러 주세요.');
+ }
+ const sum=$('summary');if(!sum)return;
+ const mb=make('button','📝 메모 살리기','outline');mb.type='button';mb.id='reviveMemo';mb.title='녹음 중 📝 메모에 짧게 적은 것을 그 시각 앞뒤 발언으로 완성된 문장으로 바꿔 요약란 아래에 붙입니다';mb.onclick=reviveMemos;
+ const cb=make('button','📋 외부 AI용 복사','outline');cb.type='button';cb.id='copyForAI';cb.title='고른 요약 형식의 지시문과 스크립트를 한 번에 복사합니다 (Claude·ChatGPT에 붙여 넣기)';cb.onclick=copyForAI;
+ sum.parentElement.append(mb,cb);
+ window.dadamRevive=reviveMemos;window.dadamCopyForAI=copyForAI;
 })();
