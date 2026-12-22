@@ -700,3 +700,12 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .mtline{display:inline-flex;flex-wrap:nowrap;margin:0 4px 0 0;vertical-align:middle}
 .mtline .mtctx{width:170px;flex:none}
 .mtinfo{max-width:none}
+/* v0.4.6b: 참고자료 박스를 「+ 파일」 바로 옆에 붙인다 (오른쪽 밀기는 박스가 맡음) */
+.mtline{margin-left:auto!important;margin-right:0!important}
+.mtline+#importBtn{margin-left:-4px!important}
+@media(max-width:520px){.mtline{margin-left:0!important}}
+
+/* v0.4.6c: 검토 도구 줄 끝의 건명 칸 */
+.rvbar .casein{flex:none;width:76px;height:26px;font-size:12px;padding:3px 7px}
+.mgbox{margin-top:8px;padding-top:6px;border-top:1px dashed #e4dcd8;font-size:12px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.mgchk{display:flex;flex-wrap:wrap;gap:2px 8px}
+.rvbar{gap:3px}.rvbar .compact,.rvbar button{padding:3px 6px}

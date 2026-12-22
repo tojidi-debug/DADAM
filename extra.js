@@ -1611,14 +1611,14 @@ async function docText(f){
  const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='건명';cs.title='심사 건명 (같은 건명끼리 회의 목록에서 묶어 봅니다)';cs.setAttribute('list','caseList');
  const dl=document.createElement('datalist');dl.id='caseList';
  cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
- const kws=make('span',undefined,'kwchips');kwl.append(cs,dl,kws);
+ const kws=make('span',undefined,'kwchips');kwl.append(dl,kws); // 건명 칸은 위 도구 줄 끝에 (한 줄로)
  const ask=document.createElement('input');ask.type='search';ask.className='rvask';ask.placeholder='❓ 이 회의에 질문 (Enter)';ask.title='예: 제출기한은? 금액 얘기한 곳은? · 답마다 근거 발언 시각을 눌러 들을 수 있습니다';
  const mmBtn=make('button','🧠 마인드맵','compact outline');mmBtn.type='button';mmBtn.title='주제 → 논점 → 근거 발언으로 한눈에 (가지를 누르면 그 부분 재생)';
  const ans=make('div','','rvans');ans.hidden=true;
- if(bar){bar.append(mmBtn);bar.after(kwl);kwl.after(ask);ask.after(ans)}
+ if(bar){bar.append(mmBtn);bar.after(kwl);kwl.after(ask);ask.after(ans);setTimeout(()=>bar.append(cs),0)} // 다른 버튼이 다 붙은 뒤 맨 끝에
  const paintKw=()=>{const p=current;kws.replaceChildren();if(!p)return;cs.value=p.caseName||'';
   store('projects','getAll').then(ps=>{dl.replaceChildren(...[...new Set(ps.map(x=>x.caseName).filter(Boolean))].map(v=>{const o=document.createElement('option');o.value=v;return o}))}).catch(()=>{});
-  const S=segsOf(p);if(!S.length)return;
+  const S=segsOf(p);kwl.hidden=!S.length;if(!S.length)return;
   const words=meetTermsFrom(S.map(s=>s.text).join(' ')).slice(0,12);
   for(const w of words){const b=make('button',w,'kwchip');b.type='button';b.title='「'+w+'」 나온 곳 찾기';b.onclick=()=>{const q=document.querySelector('#rvBar .rvsearch');if(q){q.value=w;q.dispatchEvent(new Event('input'));if(typeof nextHit==='function')nextHit()}};kws.append(b)}
  };
@@ -1763,7 +1763,7 @@ async function docText(f){
 /* ---------- 49. v0.4.6: 👥 화자 다시 나누기 (자동 정리가 한 사람으로 묶었을 때) ---------- */
 (()=>{
  const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar)return;
- const b=make('button','👥 화자 다시 나누기','compact outline');b.type='button';b.title='여러 사람이 한 사람으로 묶였을 때: 원음에서 목소리를 다시 비교해 발언마다 화자를 새로 붙입니다 (글자는 그대로, 이 PC 안에서 처리)';bar.append(b);
+ const b=make('button','👥 화자 나누기/통합','compact outline');b.type='button';b.title='나누기: 여러 사람이 한 사람으로 묶였을 때 원음에서 목소리를 다시 비교해 화자를 새로 붙입니다 · 통합: 한 사람이 여러 화자로 나뉘었을 때 하나로 합칩니다 (이 PC 안에서 처리)';bar.append(b);
  async function pcmOf(blob){try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());const mix=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}return toInt16(mix)}
   catch(e){if(!nativeAsr?.ready)throw new Error('이 형식은 여기서 열 수 없습니다');const r=await fetch('asr/decode',{method:'POST',body:blob});if(!r.ok)throw new Error('음성 형식을 읽지 못했습니다');return new Int16Array(await r.arrayBuffer())}}
  // 발언마다 겹치는 시간이 가장 긴 화자를 붙인다 (끝 시각이 없는 발언은 다음 발언 시작 또는 글자 수로 어림)
@@ -1784,8 +1784,18 @@ async function docText(f){
   const ns=document.createElement('select');[['-1','사람 수 자동'],['2','2명'],['3','3명'],['4','4명'],['5','5명'],['6','6명']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;ns.append(o)});
   const md=document.createElement('select');const blocks=p.segments.filter(x=>!/^\[/.test(x.text||'')),avg=blocks.length?blocks.reduce((a,x,i)=>a+(((blocks[i+1]?.start)??(x.start+10))-x.start),0)/blocks.length:0;
   [['full','처음부터 정밀 변환 + 화자 정리 (정확 · 오래 걸림)'],['fast','글자는 그대로, 화자만 다시 붙이기 (빠름)']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;md.append(o)});md.value=avg>12?'full':'fast';
-  const row=make('div',undefined,'askrow'),no=make('button','취소','compact outline'),ok=make('button','다시 나누기','primary compact');row.append(no,ok);
-  d.append(make('p','원음에서 목소리를 다시 비교합니다. 실시간 초안처럼 한 덩어리에 여러 사람 말이 섞여 있으면 「정밀 변환」을 고르세요. 인원을 알면 고르면 더 정확합니다. (이 기기 안에서 처리)'),md,lv,ns,row);document.body.append(d);d.showModal();
+  const row=make('div',undefined,'askrow'),no=make('button','취소','compact outline'),ok=make('button','나누기','primary compact');row.append(no,ok);
+  // 통합: 같은 사람이 여러 화자로 나뉜 경우 → 고른 화자들을 하나로
+  const used=p.speakers.filter(sp=>p.segments.some(x=>x.speaker===sp.id)),mg=make('div',undefined,'mgbox');
+  const tgt=document.createElement('select');used.forEach(sp=>{const o=document.createElement('option');o.value=sp.id;o.textContent=sp.name;tgt.append(o)});
+  const chk=make('div',undefined,'mgchk');used.forEach(sp=>{const l=document.createElement('label');const c=document.createElement('input');c.type='checkbox';c.value=sp.id;l.append(c,document.createTextNode(' '+sp.name+' ('+p.segments.filter(x=>x.speaker===sp.id).length+')'));chk.append(l)});
+  const mgo=make('button','통합','compact outline');mgo.type='button';
+  mg.append(make('strong','통합 '),chk,make('span',' → '),tgt,mgo);
+  mgo.onclick=async()=>{const from=[...chk.querySelectorAll('input:checked')].map(c=>c.value).filter(id=>id!==tgt.value);if(!from.length)return alert('합칠 화자를 체크하세요.');
+   p.previousDraft=JSON.parse(JSON.stringify({speakers:p.speakers,segments:p.segments}));p.segments.forEach(x=>{if(from.includes(x.speaker))x.speaker=tgt.value});p.speakers=p.speakers.filter(sp=>!from.includes(sp.id));p.diarInfo={...(p.diarInfo||{}),manual:{merge:from.length}};
+   await save(p);d.close();d.remove();renderReview();info('화자 '+(from.length+1)+'명을 「'+tgt.selectedOptions[0].textContent+'」 한 명으로 합쳤습니다 (되돌리기: ↩)')};
+  if(used.length<2)mg.hidden=true;
+  d.append(make('strong','나누기'),make('p','원음에서 목소리를 다시 비교합니다. 실시간 초안처럼 한 덩어리에 여러 사람 말이 섞여 있으면 「정밀 변환」을 고르세요. 인원을 알면 고르면 더 정확합니다. (이 기기 안에서 처리)'),md,lv,ns,row,mg);document.body.append(d);d.showModal();
   no.onclick=()=>{d.close();d.remove()};
   ok.onclick=async()=>{const th=+lv.value,n=+ns.value,mode=md.value;d.close();d.remove();b.disabled=true;
    if(mode==='full'){const pv=$('provider'),old=pv.value;pv.value='local'; /* 화자 정리는 이 기기 받아쓰기에서만 되므로 이번 한 번은 로컬로 */
@@ -1794,9 +1804,9 @@ async function docText(f){
     const dz=await diarRun(pcm,n,th);if(current!==p)return;if(!dz?.segments?.length)throw new Error('말소리 구간을 찾지 못했습니다');
     const k=assign(p,dz.segments);p.diarInfo={n:k,sec:dz.sec,manual:{th,n}};await save(p);renderReview();
     info('화자 '+k+'명으로 다시 나눴습니다'+(k<2?' · 그래도 1명이면 「아주 잘게」나 사람 수를 골라 다시 해 보세요':'')+' · 이름은 화자 이름을 눌러 바꿀 수 있습니다. (되돌리기: ↩)')}
-   catch(e){info('화자 다시 나누기 실패: '+e.message)}finally{b.disabled=false}};
+   catch(e){info('화자 나누기 실패: '+e.message)}finally{b.disabled=false}};
  };
- const ub=make('button','↩','compact outline');ub.type='button';ub.title='화자 다시 나누기 되돌리기';ub.hidden=true;b.after(ub);
+ const ub=make('button','↩','compact outline');ub.type='button';ub.title='화자 나누기/통합 되돌리기';ub.hidden=true;b.after(ub);
  ub.onclick=async()=>{const p=current;if(!p?.previousDraft)return;p.speakers=p.previousDraft.speakers;p.segments=p.previousDraft.segments;delete p.previousDraft;if(p.diarInfo)delete p.diarInfo.manual;await save(p);renderReview();info('화자 나누기 전으로 되돌렸습니다.')};
  if(typeof renderReview==='function'){const _r=renderReview;renderReview=(...a)=>{const r=_r(...a);ub.hidden=!(current?.previousDraft&&current?.diarInfo?.manual);return r}}
  window.dadamResplit=(p,diar)=>assign(p,diar);
@@ -1804,7 +1814,8 @@ async function docText(f){
 
 /* ---------- 50. v0.4.6: 「원본 기반 AI 재검토」를 어느 화면에서나 바로 (실시간 스크립트 줄 · 검토 화면 위쪽) ---------- */
 (()=>{const rc=$('recheck');if(!rc)return;
- const mk=()=>{const x=make('button','🎯 원본 기반 AI 재검토','compact btn-ai rcShort');x.type='button';x.title='저장된 원음 전체를 처음부터 다시 정밀하게 받아쓰고 화자를 정리합니다 (실시간 초안보다 정확)';x.onclick=()=>{if(!current)return notice('회의를 먼저 선택하세요.');rc.click()};return x};
+ const mk=()=>{const x=make('button','🎯 원본 기반 AI 재검토','compact btn-ai rcShort');x.type='button';x.title='저장된 원음 전체를 처음부터 다시 정밀하게 받아쓰고 화자를 정리합니다 (실시간 초안보다 정확)';x.onclick=()=>{if(!current)return notice('먼저 녹음하거나 회의를 선택하세요.');if(rec&&rec.state!=='inactive')return notice('녹음을 마친 뒤 누르세요.');if($('review').hidden)show('review');rc.click()};return x}; // 진행 상황이 보이도록 스크립트 검토 화면으로 옮겨 실행
  const ft=$('fixTypos');if(ft)ft.before(mk());
  const bar=typeof reviewBar==='function'?reviewBar():null;if(bar)bar.prepend(mk());
+ for(const r of document.querySelectorAll('section.media .radiorec'))r.append(mk()); // 라디오·유튜브·웹세미나 녹음 줄에도
 })();
