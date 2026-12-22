@@ -695,3 +695,8 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .qring.qs-run{background:conic-gradient(#ac4c37 calc(var(--p)*1%),#eadcd6 0)}.qring.indet{--p:25;animation:qspin 1.2s linear infinite}
 .qring.qs-ok{background:#2e9d5b}.qring.qs-fail{background:#c0392b}.qs-fail.qmsg{color:#c0392b}
 @keyframes qspin{to{transform:rotate(360deg)}}
+
+/* v0.4.5b: 참고자료 줄을 「+ 파일」 왼쪽에 */
+.mtline{display:inline-flex;flex-wrap:nowrap;margin:0 4px 0 0;vertical-align:middle}
+.mtline .mtctx{width:170px;flex:none}
+.mtinfo{max-width:none}

@@ -698,7 +698,7 @@ $('fixTypos').onclick=async()=>{
   const prog=()=>status('fixStatus','오타 수정 중… '+(resumed+done)+'/'+all.length+' 발언'+(done?' · 남은 시간 약 '+fmt((Date.now()-t0)/1000/done*(list.length-done)):'')+(fail?' · 실패 '+fail+'묶음(다시 누르면 이어서)':''));
   prog();
   const work=async()=>{while(next<batches.length){const part=batches[next++];
-   const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
+   const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt('ext')?' 전문용어 사전: '+termPrompt('ext'):'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
    try{const out=JSON.parse(await geminiCallT([{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}}},required:['fixes']},temperature:0}));
     for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id),t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20){if(!s.original)s.original=s.text;s.text=t;fixed++}}
     part.forEach(s=>s.aiFixed=true);done+=part.length;save(p).catch(()=>{});}
@@ -1006,7 +1006,7 @@ async function contextFix(){
   const items=part.map(s=>{const i=idx.get(s.id),pv=p.segments[i-1],nx=p.segments[i+1];return {id:s.id,before:pv?pv.text.slice(-120):'',text:s.text,after:nx?nx.text.slice(0,120):''}});
   const prompt='당신은 한국 회계·감사·재무 전문가입니다. 아래는 회계감사·심사감리 관련 회의를 음성 인식으로 받아쓴 문장입니다(before/after는 앞뒤 문맥).\n'
    +'text에서 음성 인식이 잘못 알아들은 단어를 문맥과 회계·감사·경영 용어(K-IFRS, 외부감사법, 감리, 충당부채, 손상차손, 매출인식, 특수관계자 등)에 맞게 바로잡으세요.\n'
-   +'규칙: 뜻·어순·말투는 바꾸지 말고 요약·추가 금지. 숫자·금액·날짜·부정 표현은 그대로. 확실하지 않으면 고치지 마세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n'
+   +'규칙: 뜻·어순·말투는 바꾸지 말고 요약·추가 금지. 숫자·금액·날짜·부정 표현은 그대로. 확실하지 않으면 고치지 마세요.'+(termPrompt('ext')?' 전문용어 사전: '+termPrompt('ext'):'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n'
    +'고친 발언만, 고친 전체 문장과 바뀐 낱말 쌍(from→to)을 함께 돌려주세요.\n\n'+items.map(x=>JSON.stringify(x)).join('\n');
   try{const out=JSON.parse(await geminiCallT([{text:prompt}],{responseMimeType:'application/json',temperature:0,responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'},words:{type:'array',items:{type:'object',properties:{from:{type:'string'},to:{type:'string'}},required:['from','to']}}},required:['id','text']}}},required:['fixes']}}));
    for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id),t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20)changes.push({s,to:t,words:(f.words||[]).filter(w=>w.from&&w.to&&w.from!==w.to)})}
@@ -1087,7 +1087,7 @@ for(const sec of document.querySelectorAll('section.media')){
  f.replaceChildren();f.className='dfoot';
  const brand=make('span',undefined,'fbrand');brand.append(make('b','다담노트'),make('span',' DADAM Note','fen'));
  const yr=new Date().getFullYear(),cp=make('span','© '+(yr>2026?'2026–'+yr:'2026')+' ','fcopy');const jay=document.createElement('a');const ml=window.DADAM_CONTACT||'';if(ml)jay.href='mailto:'+ml;jay.textContent='Jay';jay.title=ml?ml+' 로 메일 보내기':'';cp.append(jay,document.createTextNode('. All rights reserved.'));
- f.append(brand,make('span',ver,'fver'),cp,make('span','ⓘ 방송·영상의 녹음·스크립트는 개인 이용 목적으로만 쓸 수 있습니다 (사적·영리적 무단 배포 불가)','fwarn'));
+ f.append(brand,make('span',ver,'fver'),cp,make('span','※ 방송·영상의 녹음·스크립트는 개인 이용 목적으로만 쓸 수 있습니다 (사적·영리적 무단 배포 불가)','fwarn'));
 })();
 
 /* ---------- 32. 각 화면 맨 아래 카드에 강조선 ---------- */
@@ -1478,10 +1478,10 @@ async function docText(f){
  window.dadamMeetTerms=()=>current?.terms?.length?current.terms:pend;
  const _np=newProject;newProject=(...a)=>{const p=_np(...a);if(pend.length)p.terms=[...pend];return p};
  const title=$('title');if(!title)return;
- const box=make('div',undefined,'mtline'),btn=make('button','📎 회의자료','compact outline');btn.type='button';btn.title='회의자료(PDF·워드·엑셀·파워포인트·한글 hwpx·txt)를 고르면 회사명·계정과목·약어를 뽑아 받아쓰기 용어 힌트로 씁니다. 자료는 이 기기 안에서만 읽습니다.';
+ const box=make('div',undefined,'mtline'),btn=make('button','📎 참고자료 (정확성↑)','compact outline');btn.type='button';btn.title='회의 참고자료(PDF·워드·엑셀·파워포인트·한글 hwpx·txt)를 고르면 회사명·계정과목·약어를 뽑아 받아쓰기 정확도를 높이는 데만 씁니다.\n🔒 파일은 원래 있던 자리에서 이 PC가 읽기만 하고, 복사·업로드·공유하지 않습니다. AI 모델(외부)로도 보내지 않습니다. 남는 것은 뽑은 용어 목록뿐이며 ✕로 지울 수 있습니다.';
  const info=make('span','','mtinfo'),clr=make('button','✕','compact outline');clr.type='button';clr.title='회의자료 용어 지우기';
  const inp=document.createElement('input');inp.type='file';inp.multiple=true;inp.hidden=true;inp.accept='.pdf,.docx,.xlsx,.pptx,.hwpx,.txt,.md,.csv';
- const paint=()=>{info.textContent=pend.length?'자료 용어 '+pend.length+'개: '+pend.slice(0,6).join(', ')+(pend.length>6?' …':''):'';info.title=pend.join(', ');clr.hidden=!pend.length};
+ const paint=()=>{info.textContent=pend.length?'용어 '+pend.length+'개':'';info.title=pend.length?'참고자료에서 뽑은 용어 (이 PC 받아쓰기에만 사용): '+pend.join(', '):'';clr.hidden=!pend.length};
  btn.onclick=()=>inp.click();
  clr.onclick=()=>{pend=[];lsSet('dadamMeetTerms','[]');paint()};
  inp.onchange=async()=>{const fs=[...inp.files];inp.value='';if(!fs.length)return;info.textContent='자료 읽는 중…';let txt='',bad=[];
@@ -1490,7 +1490,7 @@ async function docText(f){
   if(current&&!(rec&&rec.state!=='inactive')&&current.segments?.length===0)current.terms=[...t];
   if(bad.length)notice(bad.join(' / '));else if(!t.length)notice('자료에서 뽑을 용어를 찾지 못했습니다 (스캔 PDF는 글자가 없어 못 읽습니다).');
  };
- box.append(btn,info,clr,inp);title.after(box);paint();
+ box.append(btn,info,clr,inp);const ib=$('importBtn');if(ib)ib.before(box);else title.after(box);paint();
 })();
 
 (()=>{
@@ -1551,7 +1551,7 @@ async function docText(f){
  window.dadamMeetTerms=()=>[...ctxTerms(current?.context!==undefined?current.context:ctx),...(_mt?_mt():[])];
  const _np=newProject;newProject=(...a)=>{const p=_np(...a);if(ctx)p.context=ctx;return p};
  const line=document.querySelector('.mtline');
- if(line){const ci=document.createElement('input');ci.className='mtctx';ci.placeholder='참석자·회사·주제 (쉼표로)';ci.value=ctx;ci.title='예: 김OO 이사, 티에스모스트, 매출인식 대면조사 → 이름·회사·주제를 받아쓰기 힌트로 씁니다';
+ if(line){const ci=document.createElement('input');ci.className='mtctx';ci.placeholder='참석자·회사·주제 (쉼표로)';ci.value=ctx;ci.title='예: 김OO 이사, 티에스모스트, 매출인식 대면조사 → 이름·회사·주제를 이 PC 받아쓰기 힌트로만 씁니다 (AI 모델(외부)로 보내지 않음)';
   ci.onchange=()=>{ctx=ci.value.trim();lsSet('dadamMeetCtx',ctx);if(current&&!current.segments?.length){current.context=ctx;save().catch(()=>{})}};line.prepend(ci)}
 
  /* ② 요약 템플릿 */
@@ -1603,7 +1603,7 @@ async function docText(f){
   catch(e){if(!/오류 (429|5\d\d)|시간 초과|Failed to fetch/.test(e.message))return st('요약 실패: '+e.message);await put(localTpl(p,k),'Gemini 혼잡('+e.message+')으로 내 PC 자동 정리로 만들었습니다.')}
  }
  function tplPrompt(p,k,text){const heads=k==='custom'?customHeads():TPL[k].heads;
-  return '다음은 한국어 회의 스크립트입니다'+(p.context?' (회의 맥락: '+p.context+')':'')+'. 아래 항목 순서대로 한국어로 정리하세요.\n항목: '+heads.map((h,i)=>(i+1)+'. '+h).join(' / ')
+  return '다음은 한국어 회의 스크립트입니다. 아래 항목 순서대로 한국어로 정리하세요.\n항목: '+heads.map((h,i)=>(i+1)+'. '+h).join(' / ')
    +'\n규칙: 스크립트에 없는 사실은 쓰지 말 것. 받아쓰기가 잘못된 것 같은 낱말은 고치지 말고 그대로 둔 채 옆에 (?)를 붙일 것. 담당자·기한이 스크립트에서 분명하지 않으면 추측하지 말고 "확인 필요"라고 쓸 것. 금액·숫자·날짜는 스크립트 표기 그대로. 각 문장 끝에 근거 발언 시각을 [mm:ss]로 적을 것. 해당 내용이 없으면 "(언급 없음)".'+(k==='qa'?' 문답은 "Q: …" "A: …" 줄로 질문 순서대로 빠짐없이.':'')+'\n각 항목 제목은 "■ 항목명" 한 줄로. 맨 끝에 "■ 원음과 대조할 숫자" 항목을 두고 스크립트에 나온 금액·숫자·날짜를 시각과 함께 빠짐없이 나열할 것.\n\n'+(text||transcript());}
 
  /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
@@ -1705,7 +1705,7 @@ async function docText(f){
    ok.onclick=async()=>{if(p1.value.length<8)return msg.textContent='8자 이상으로 정하세요.';if(p1.value!==p2.value)return msg.textContent='두 비밀번호가 다릅니다.';
     try{const blob=await lockedHtml(p,p1.value);download(blob,(p.title||'회의록')+'_잠금.html');status('saveStatus','비밀번호 회의록을 저장했습니다.');d.close();d.remove()}catch(e){msg.textContent='저장 실패: '+e.message}}}}
  async function lockedHtml(p,pw){
-  const body='<h1>'+esc(p.title)+'</h1><p class="m">'+esc(new Date(p.created).toLocaleString('ko-KR'))+(p.caseName?' · '+esc(p.caseName):'')+(p.context?' · '+esc(p.context):'')+'</p>'
+  const body='<h1>'+esc(p.title)+'</h1><p class="m">'+esc(new Date(p.created).toLocaleString('ko-KR'))+(p.caseName?' · '+esc(p.caseName):'')+'</p>'
    +(p.notes?'<h2>요약</h2><pre>'+esc(p.notes)+'</pre>':'')+'<h2>스크립트</h2>'+segsOf(p).map(s=>'<p><b>'+fmt(s.start)+' '+esc(nm(p,s))+'</b> '+esc(s.text)+'</p>').join('');
   const enc=new TextEncoder(),salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
   const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
@@ -1758,4 +1758,53 @@ async function docText(f){
  const cb=make('button','📋 외부 AI용 복사','outline');cb.type='button';cb.id='copyForAI';cb.title='고른 요약 형식의 지시문과 스크립트를 한 번에 복사합니다 (Claude·ChatGPT에 붙여 넣기)';cb.onclick=copyForAI;
  sum.parentElement.append(mb,cb);
  window.dadamRevive=reviveMemos;window.dadamCopyForAI=copyForAI;
+})();
+
+/* ---------- 49. v0.4.6: 👥 화자 다시 나누기 (자동 정리가 한 사람으로 묶었을 때) ---------- */
+(()=>{
+ const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar)return;
+ const b=make('button','👥 화자 다시 나누기','compact outline');b.type='button';b.title='여러 사람이 한 사람으로 묶였을 때: 원음에서 목소리를 다시 비교해 발언마다 화자를 새로 붙입니다 (글자는 그대로, 이 PC 안에서 처리)';bar.append(b);
+ async function pcmOf(blob){try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());const mix=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}return toInt16(mix)}
+  catch(e){if(!nativeAsr?.ready)throw new Error('이 형식은 여기서 열 수 없습니다');const r=await fetch('asr/decode',{method:'POST',body:blob});if(!r.ok)throw new Error('음성 형식을 읽지 못했습니다');return new Int16Array(await r.arrayBuffer())}}
+ // 발언마다 겹치는 시간이 가장 긴 화자를 붙인다 (끝 시각이 없는 발언은 다음 발언 시작 또는 글자 수로 어림)
+ function assign(p,diar){const S=p.segments,out=[];const map={},names=[];
+  const nameFor=(k,text)=>{if(map[k])return map[k];const base=isQuestion(text)?'질의자':'답변자';let i=1;while(names.includes(base+i))i++;names.push(base+i);return map[k]=base+i};
+  const old=JSON.parse(JSON.stringify({speakers:p.speakers,segments:p.segments}));p.speakers=[];
+  S.forEach((s,i)=>{const nx=S[i+1];if(/^\[/.test(s.text||'')){s.speaker=speakerFor(p,'확인필요').id;return}
+   const a=s.start,e=s.end??Math.min(nx?nx.start:Infinity,a+Math.max(1.5,String(s.text).replace(/\s/g,'').length*.22));
+   const ov=new Map();for(const d of diar){if(d.end<=a)continue;if(d.start>=e)break;ov.set(d.spk,(ov.get(d.spk)||0)+Math.min(e,d.end)-Math.max(a,d.start))}
+   let k=null,bo=0;for(const [sp,v] of ov)if(v>bo){bo=v;k=sp}
+   const prevName=i&&p.speakers.find(x=>x.id===S[i-1].speaker)?.name;
+   s.speaker=speakerFor(p,k===null?(prevName||'답변자1'):nameFor(k,s.text)).id});
+  p.previousDraft=old;return new Set(Object.values(map)).size}
+ b.onclick=async()=>{const p=current;if(!p||!p.segments?.length)return info('스크립트가 없습니다.');if(!p.blob?.size)return info('원음이 없어 화자를 다시 나눌 수 없습니다.');
+  if(!nativeAsr?.ready&&!window.dadamWebDiar)return info('이 기기에서는 화자 정리를 쓸 수 없습니다.');
+  const d=document.createElement('dialog');d.className='ask';
+  const lv=document.createElement('select');[['0.65','보통'],['0.55','더 잘게 (목소리가 비슷할 때)'],['0.47','아주 잘게']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;lv.append(o)});lv.value='0.65';
+  const ns=document.createElement('select');[['-1','사람 수 자동'],['2','2명'],['3','3명'],['4','4명'],['5','5명'],['6','6명']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;ns.append(o)});
+  const md=document.createElement('select');const blocks=p.segments.filter(x=>!/^\[/.test(x.text||'')),avg=blocks.length?blocks.reduce((a,x,i)=>a+(((blocks[i+1]?.start)??(x.start+10))-x.start),0)/blocks.length:0;
+  [['full','처음부터 정밀 변환 + 화자 정리 (정확 · 오래 걸림)'],['fast','글자는 그대로, 화자만 다시 붙이기 (빠름)']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;md.append(o)});md.value=avg>12?'full':'fast';
+  const row=make('div',undefined,'askrow'),no=make('button','취소','compact outline'),ok=make('button','다시 나누기','primary compact');row.append(no,ok);
+  d.append(make('p','원음에서 목소리를 다시 비교합니다. 실시간 초안처럼 한 덩어리에 여러 사람 말이 섞여 있으면 「정밀 변환」을 고르세요. 인원을 알면 고르면 더 정확합니다. (이 기기 안에서 처리)'),md,lv,ns,row);document.body.append(d);d.showModal();
+  no.onclick=()=>{d.close();d.remove()};
+  ok.onclick=async()=>{const th=+lv.value,n=+ns.value,mode=md.value;d.close();d.remove();b.disabled=true;
+   if(mode==='full'){const pv=$('provider'),old=pv.value;pv.value='local'; /* 화자 정리는 이 기기 받아쓰기에서만 되므로 이번 한 번은 로컬로 */
+    window.DADAM_DIAR_TH=th;window.DADAM_DIAR_N=n>0?n:0;try{await runAI('recheck',$('recheck'),'summaryStatus')}finally{pv.value=old;delete window.DADAM_DIAR_TH;delete window.DADAM_DIAR_N;b.disabled=false}return}
+   try{info('원음 읽는 중…');const pcm=await pcmOf(p.blob);info('목소리 비교 중… (길이에 따라 수십 초~몇 분, 이 기기 안에서 처리)');
+    const dz=await diarRun(pcm,n,th);if(current!==p)return;if(!dz?.segments?.length)throw new Error('말소리 구간을 찾지 못했습니다');
+    const k=assign(p,dz.segments);p.diarInfo={n:k,sec:dz.sec,manual:{th,n}};await save(p);renderReview();
+    info('화자 '+k+'명으로 다시 나눴습니다'+(k<2?' · 그래도 1명이면 「아주 잘게」나 사람 수를 골라 다시 해 보세요':'')+' · 이름은 화자 이름을 눌러 바꿀 수 있습니다. (되돌리기: ↩)')}
+   catch(e){info('화자 다시 나누기 실패: '+e.message)}finally{b.disabled=false}};
+ };
+ const ub=make('button','↩','compact outline');ub.type='button';ub.title='화자 다시 나누기 되돌리기';ub.hidden=true;b.after(ub);
+ ub.onclick=async()=>{const p=current;if(!p?.previousDraft)return;p.speakers=p.previousDraft.speakers;p.segments=p.previousDraft.segments;delete p.previousDraft;if(p.diarInfo)delete p.diarInfo.manual;await save(p);renderReview();info('화자 나누기 전으로 되돌렸습니다.')};
+ if(typeof renderReview==='function'){const _r=renderReview;renderReview=(...a)=>{const r=_r(...a);ub.hidden=!(current?.previousDraft&&current?.diarInfo?.manual);return r}}
+ window.dadamResplit=(p,diar)=>assign(p,diar);
+})();
+
+/* ---------- 50. v0.4.6: 「원본 기반 AI 재검토」를 어느 화면에서나 바로 (실시간 스크립트 줄 · 검토 화면 위쪽) ---------- */
+(()=>{const rc=$('recheck');if(!rc)return;
+ const mk=()=>{const x=make('button','🎯 원본 기반 AI 재검토','compact btn-ai rcShort');x.type='button';x.title='저장된 원음 전체를 처음부터 다시 정밀하게 받아쓰고 화자를 정리합니다 (실시간 초안보다 정확)';x.onclick=()=>{if(!current)return notice('회의를 먼저 선택하세요.');rc.click()};return x};
+ const ft=$('fixTypos');if(ft)ft.before(mk());
+ const bar=typeof reviewBar==='function'?reviewBar():null;if(bar)bar.prepend(mk());
 })();

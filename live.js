@@ -84,6 +84,21 @@ function splitByDiar(segs,offset,diar){
  const res=[];for(const y of out){y.text=String(y.text).trim();if(!y.text)continue;const pv=res[res.length-1];if(pv&&y.text.replace(/\s/g,'').length<=2&&y.start-pv.end<1){pv.text+=' '+y.text;pv.end=y.end}else res.push(y)}
  return res;
 }
+// v0.4.6: 화자 정리 실행 (PC판=내장 엔진, 웹판=브라우저 WebAssembly)
+async function diarRun(pcm,n,th){return nativeAsr?.ready?fetch('asr/diarize?n='+n+'&th='+th,{method:'POST',body:pcm}).then(r=>r.ok?r.json():null).catch(()=>null):window.dadamWebDiar?window.dadamWebDiar(pcm,n,th).catch(()=>null):null}
+function diarStats(dz){const m=new Map();let tot=0;let prev=null;for(const d of dz.segments){const v=m.get(d.spk)||{sec:0,turns:0};const len=Math.max(0,d.end-d.start);v.sec+=len;tot+=len;if(prev!==d.spk)v.turns++;prev=d.spk;m.set(d.spk,v)}return {tot,list:[...m.values()]}}
+// 1분 넘는 녹음인데 화자가 1명으로만 묶이면(목소리가 비슷한 진행자·출연자 등) 기준을 낮춰 두 번까지 다시 비교한다.
+// 한 사람 녹음을 억지로 나누지 않도록, 두 사람 이상이 각각 말한 시간 8% 이상·2번 이상 말했을 때만 받아들인다.
+async function diarRetry(pcm,dz,total,statusId){
+ if(!dz?.segments?.length||total<60||new Set(dz.segments.map(d=>d.spk)).size>1)return dz;
+ for(const th of [0.55,0.47]){
+  status(statusId,'화자가 1명으로만 나와 목소리를 더 세밀하게 다시 비교하는 중… (기준 '+th+')');
+  const d2=await diarRun(pcm,-1,th);if(!d2?.segments?.length)continue;
+  const st=diarStats(d2),ok=st.list.filter(v=>v.sec>=Math.max(8,0.08*st.tot)&&v.turns>=2);
+  if(ok.length>=2){d2.retried=th;return d2}
+ }
+ return dz;
+}
 function diarName(p,k,text){ // 화자 정리 결과의 번호 → 이름 (처음 말한 내용이 질문이면 질의자N, 아니면 답변자N)
  const m=p.diarMap||(p.diarMap={});if(m[k])return m[k];
  const base=isQuestion(text)?'질의자':'답변자';let i=1;while(Object.values(m).includes(base+i))i++;return m[k]=base+i;
@@ -138,7 +153,7 @@ async function geminiChunk(wav,p){
   +'들리지 않는 내용을 만들어내지 말고, 발언이 없으면 segments를 빈 배열로 반환하세요.'
   +(known?'\n지금까지 사용한 화자 표기: '+known+' (같은 사람이면 같은 표기를 유지)':'')
   +(tail?'\n직전 발언(맥락 참고용, 다시 적지 말 것):\n'+tail:'')
-  +(termPrompt()?'\n이 회의에서 자주 나오는 전문용어(들리면 이 표기로): '+termPrompt():'');
+  +(termPrompt('ext')?'\n이 회의에서 자주 나오는 전문용어(들리면 이 표기로): '+termPrompt('ext'):'');
  const raw=await geminiCall([{text},{inline_data:{mime_type:'audio/wav',data:await blobB64(wav)}}],{temperature:0,responseMimeType:'application/json',responseJsonSchema:SCHEMA});
  let parsed;try{parsed=JSON.parse(raw.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'))}catch(e){throw new Error('Gemini가 스크립트 형식(JSON)으로 응답하지 않았습니다')}
  if(!Array.isArray(parsed?.segments))throw new Error('Gemini 응답 형식 오류');
@@ -281,13 +296,13 @@ async function transcribeAll(p,provider,statusId){
   status(statusId,'스크립트 생성 중… 0/'+parts.length+' 조각 (전체 '+fmt(total)+')');
   // 화자 정리: 받아쓰기와 동시에 전체 음성에서 '누가 언제 말했는지'를 찾는다
   // 시험(4명 회의실 음성): 화자 수를 정해 주는 방식(77%)보다 목소리 차이 기준으로 스스로 묶는 방식이 정확해 자동으로 둔다. 기준값은 앱으로 실제 녹음한 소리 시험에서 0.65가 가장 좋았다(0.65: 90%, 0.7: 73%)
-  const nSpk=-1, th=window.DADAM_DIAR_TH||0.65, useDiar=!!(total>=15&&window.dadamDiarOn?.()!==false&&(nativeAsr?.ready||window.dadamWebDiar));
+  const nSpk=window.DADAM_DIAR_N||-1, th=window.DADAM_DIAR_TH||0.65, useDiar=!!(total>=15&&window.dadamDiarOn?.()!==false&&(nativeAsr?.ready||window.dadamWebDiar));
   const diarP=!useDiar?Promise.resolve(null):nativeAsr?.ready?fetch('asr/diarize?n='+nSpk+'&th='+th,{method:'POST',body:pcm}).then(r=>r.ok?r.json():null).catch(()=>null)
    :window.dadamWebDiar(pcm,nSpk,th).catch(()=>null); // 웹판: 브라우저 안(WebAssembly)에서 처리
   await Promise.all([work(),work(),work()]);
   if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
   if(res.every(r=>r.err))throw new Error(res[0].err);
-  if(useDiar){status(statusId,'화자 정리 중… (전체 음성에서 목소리 비교)');const dz=await diarP;
+  if(useDiar){status(statusId,'화자 정리 중… (전체 음성에서 목소리 비교)');let dz=await diarP;if(current===p&&!window.DADAM_DIAR_N)dz=await diarRetry(pcm,dz,total,statusId);
    if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
    if(dz?.segments?.length){ // 받아쓴 문장에 정리된 화자를 붙여 다시 쌓는다
     const all=[],covered=[];
@@ -303,7 +318,7 @@ async function transcribeAll(p,provider,statusId){
     t.speakers=[];t.segments=[];t.diar=dz.segments;t.diarMap={};
     for(const x of all){if(x.gap)gapNote(t,...x.gap);else addSegments(t,[x],0,total)}
     t.recovered=miss.length;
-    t.diarInfo={n:new Set(dz.segments.map(d=>d.spk)).size,sec:dz.sec};delete t.diar;
+    t.diarInfo={n:new Set(dz.segments.map(d=>d.spk)).size,sec:dz.sec,...(dz.retried?{retried:dz.retried}:{})};delete t.diar;
     if(current===p){$('live').textContent='';liveRendered=0;renderLive(t)}
    }
   }
@@ -581,6 +596,7 @@ $('start').onclick=async()=>{
    pcStream.getVideoTracks().forEach(t=>t.stop());
    if(!pcStream.getAudioTracks().length){pcStream.getTracks().forEach(t=>t.stop());throw new Error('재생 소리가 공유되지 않았습니다. 탭을 고를 때 「탭 오디오도 공유」를 켜 주세요.')}
    tracks.push(...pcStream.getAudioTracks());
+   pcStream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(!rec||rec.state==='inactive')return;const m='⚠ 탭 공유가 중지되어 재생 소리(유튜브·웹세미나)는 이제 녹음·받아쓰기되지 않습니다'+(source==='both'?'. 마이크 소리는 계속 녹음합니다.':'. 다시 받으려면 정지 후 다시 녹음하세요. 여기까지 녹음·스크립트는 그대로 남습니다.');status('recordStatus',m);notice(m)})); // v0.4.5b: 「공유 중지」를 알린다
   }
   if(useMic){micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:usePc,noiseSuppression:$('noiseCut').checked&&!(window.dadamRnOn&&window.dadamRnOn()),autoGainControl:false}});if(window.dadamRnnoise)micStream=await window.dadamRnnoise(micStream); /* 자동으로 키우지 않는다(마이크 음량은 낮게/보통 유지) */tracks.push(...micStream.getAudioTracks())}
   stream=new MediaStream(tracks);
@@ -818,7 +834,7 @@ $('fixTypos').onclick=async()=>{
   for(let i=0;i<list.length;i+=40){
    const part=list.slice(i,i+40);status('fixStatus','오타 수정 중… '+Math.min(i+40,list.length)+'/'+list.length);
    const prompt='다음은 한국어 회의 음성을 자동으로 받아쓴 스크립트입니다. 음성 인식이 잘못 알아들은 단어, 오타, 띄어쓰기만 바로잡으세요.\n'
-    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt()?' 전문용어 사전: '+termPrompt():'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n'
+    +'규칙: 뜻·어순·말투는 바꾸지 말고 요약하거나 문장을 추가하지 마세요. 확실하지 않으면 그대로 두세요. 회계·감사 용어(K-IFRS, 충당부채, 손상차손 등)와 고유명사는 문맥상 분명할 때만 고치세요.'+(termPrompt('ext')?' 전문용어 사전: '+termPrompt('ext'):'')+(fixPrompt()?' 과거에 사람이 고친 표기(틀린→맞는, 같은 말이 나오면 이렇게): '+fixPrompt():'')+'\n'
     +'바뀐 발언만 id와 고친 전체 문장으로 돌려주세요.\n\n'+part.map(s=>JSON.stringify({id:s.id,text:s.text})).join('\n');
    const out=JSON.parse(await geminiCall([{text:prompt}],{responseMimeType:'application/json',responseSchema:{type:'object',properties:{fixes:{type:'array',items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}}},required:['fixes']},temperature:0}));
    for(const f of out.fixes||[]){const s=part.find(x=>x.id===f.id);const t=String(f.text||'').trim();if(s&&t&&t!==s.text&&t.length<s.text.length*1.5+20){s.text=t;fixed++}}
@@ -1216,7 +1232,7 @@ const DEF_MEM=()=>({v:1,terms:DEF_TERMS,names:'',fixes:[{from:'전환 사체',to
 let MEM=DEF_MEM(), TERMS={words:[],fix:[]};
 function rebuildTerms(){const o=MEM.opt||{};const words=o.useTerms!==false?[...String(MEM.terms||'').split(/[,，\n]/),...String(MEM.names||'').split(/[,，\n]/)].map(x=>x.trim()).filter(Boolean):[];
  TERMS={words:[...new Set(words)],fix:o.useFix!==false?MEM.fixes.filter(f=>f.ok&&f.from&&f.to).map(f=>[f.from,f.to]):[]}}
-const termPrompt=()=>[...new Set([...(window.dadamMeetTerms?window.dadamMeetTerms():[]),...TERMS.words])].slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
+const termPrompt=(ext)=>[...new Set([...(!ext&&window.dadamMeetTerms?window.dadamMeetTerms():[]),...TERMS.words])] /* ext=외부 AI(Gemini)로 보낼 때: 참고자료·회의 맥락 용어는 빼고 이 PC 받아쓰기에만 쓴다 */.slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
 // AI 교정에 함께 보내는 '과거에 사람이 직접 고친 표기' (찾기·바꾸기·수정 이력, 최근·자주 쓴 것 우선 40개)
 const fixPrompt=()=>MEM.opt?.useFix===false?'':(MEM.fixes||[]).filter(f=>f.from&&f.to&&f.from!==f.to).sort((a,b)=>(b.count||1)-(a.count||1)).slice(0,40).map(f=>f.from+'→'+f.to).join(', ');
 function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a))t=t.split(a).join(b);return t}
