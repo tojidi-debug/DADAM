@@ -308,7 +308,7 @@ dialog.ask.wide{max-width:min(1000px,94vw);width:94vw}
 .marklistv{max-height:60vh;overflow:auto}
 .mvrow{display:flex;gap:8px;align-items:baseline;padding:5px 0;border-bottom:1px solid #f0f0f0}
 .mvlabel{font-size:11px;color:#888;white-space:nowrap}.mvtext{font-size:13px}
-.trline{flex-basis:100%;margin:2px 0 2px 64px;font-size:12px;color:#2a6fb0}
+.trline{flex-basis:100%;margin:2px 0 2px 72px;font-size:12px;color:#2a6fb0}
 .rvvideo{width:100%;max-height:360px;background:#000;border-radius:8px;margin-bottom:6px}
 .ttsgroup{display:inline-flex;gap:4px;align-items:center}
 .ttsgroup select{font-size:12px;padding:3px}
@@ -658,3 +658,9 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .liverow.needcheck{grid-template-columns:64px 84px auto minmax(0,1fr)}
 .liverow.needcheck .chkwrap{margin-right:0;align-self:start}
 @media(max-width:520px){.liverow.needcheck{grid-template-columns:52px auto minmax(0,1fr)}.liverow.needcheck .livetext{grid-column:1/-1}}
+/* 실시간 스크립트 줄: 칸 수와 상관없이 본문이 늘 남은 폭을 모두 쓰게 (줄 안에 표시·구분선이 더 붙어도 본문이 좁은 칸으로 밀리지 않음) */
+.liverow,.liverow.needcheck{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;row-gap:2px}
+.liverow>.time{flex:0 0 64px}.liverow>.speakername{flex:0 0 84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.liverow>.chkwrap{flex:0 0 auto;align-self:start}.liverow>.livetext{flex:1 1 0;min-width:0}
+.liverow>.pausemark,.liverow>.trline{flex:0 0 100%}
+@media(max-width:520px){.liverow>.time{flex-basis:52px}.liverow>.speakername{flex:1 1 auto}.liverow>.livetext{flex:0 0 100%}}
