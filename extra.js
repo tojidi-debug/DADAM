@@ -1187,6 +1187,7 @@ for(const sec of document.querySelectorAll('section.media')){
  Object.defineProperty(window,'DADAM_FILE_MODEL',{get:()=>LS('dadamFileModel','turbo'),configurable:true});
  const grid=document.querySelector('.setgrid');
  const chk=(label,key,def,title)=>{const l=make('label',undefined,'check');const c=document.createElement('input');c.type='checkbox';c.checked=LS(key,def)==='1';c.onchange=()=>lsSet(key,c.checked?'1':'0');l.title=title;l.append(c,document.createTextNode(' '+label));return l};
+ if(grid&&!isApp){const cell=make('div',undefined,'setcell');cell.append(make('span','녹음 후 정리','sl'));cell.append(chk('자동 정밀 변환','dadamAuto','1','녹음을 마치면 전체 원본을 다시 받아써 실시간 초안을 바꿉니다 (이 브라우저에 음성 인식 모델이 준비돼 있을 때만, 이전 초안은 보관)'));grid.append(cell)}
  if(grid&&isApp){
   const cell=make('div',undefined,'setcell');cell.append(make('span','녹음 후 정리','sl'));
   const box=make('div',undefined,'setctl');box.style.gap='10px';
@@ -1218,7 +1219,7 @@ for(const sec of document.querySelectorAll('section.media')){
  $('stop').onclick=async e=>{
   const p=recP;await _t(e);
   try{
-   if(!isApp||!nativeAsr?.ready||!p||p!==current||p.mediaKind||p.textOnly||p.soundOnly||!(p.blob?.size>44)||LS('dadamAuto','1')!=='1'||$('provider').value!=='local'||!p.segments.length)return;
+   if(!(isApp?nativeAsr?.ready:(typeof whisperReady!=='undefined'&&whisperReady))||!p||p!==current||p.mediaKind||p.textOnly||p.soundOnly||!(p.blob?.size>44)||LS('dadamAuto','1')!=='1'||$('provider').value!=='local'||!p.segments.length)return; // 웹판: 이 브라우저에 음성 인식 모델이 이미 준비된 경우만(새로 내려받지 않음)
    if(p.segments.some(s=>s.edited))return status('jobStatus','녹음 중 고친 문장이 있어 자동 정밀 변환은 하지 않았습니다. 「원본 기반 AI 재검토」로 실행할 수 있습니다.');
    window.dadamAutoReplace=true;
    try{await runAI('transcribe',$('convert'),'jobStatus')}finally{window.dadamAutoReplace=false}
