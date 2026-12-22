@@ -892,8 +892,13 @@ function openSite(kind,url,name,btn){
  const yt=kind==='youtube'&&ytEmbed(url);
  if(yt)ytWebVideo(url);
  if(yt){const f=document.createElement('iframe');f.src=yt;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';box.append(f);mstatus(sec,'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.');return}
- box.append(make('p',kind==='youtube'?'유튜브 목록(홈·구독 등)은 유튜브가 막아 웹판 화면에 넣을 수 없어 새 탭에서 열었습니다. 보고 싶은 영상의 링크를 복사(또는 이 칸으로 끌어다 놓기)하면 여기서 바로 재생합니다.':'이 사이트는 웹판에서 화면 안에 넣을 수 없어 새 탭으로 열었습니다. 녹음(REC) 때 그 탭을 고르고 「탭 오디오도 공유」를 켜 주세요. (PC판은 이 화면 안에서 바로 보입니다)','viewerempty'));
- window.open(url,'dadam-player');
+ // 새 탭은 열지 않는다. 유튜브 목록(홈·구독 등)은 유튜브가 화면 안 표시를 막아(X-Frame-Options) 안내만 하고, 영상 링크를 넣으면 여기서 재생
+ if(kind==='youtube'){box.append(make('p','유튜브 목록(홈·구독 등)은 유튜브가 막아 웹판 바로보기에 띄울 수 없습니다. 영상 링크를 오른쪽 「링크 열기」에 붙여 넣거나 이 칸으로 끌어다 놓으면 여기서 바로 재생합니다. (PC판은 목록도 바로보기에서 보입니다)','viewerempty'));mstatus(sec,'영상 링크를 넣으면 바로보기에서 재생합니다.');return}
+ // 그 밖의 사이트: 이름 붙인 iframe(바로보기)에 연다. 사이트가 막으면 브라우저가 「연결을 거부했습니다」를 표시한다
+ const fname='dadamView_'+kind, f=document.createElement('iframe');
+ f.name=fname;f.title=name||url;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write';f.referrerPolicy='no-referrer';f.style.cssText='width:100%;height:100%;border:0;background:#111';
+ box.append(f);window.open(url,fname);
+ mstatus(sec,'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오 공유」를 켜 주세요.');
 }
 // 화면 만들기
 (()=>{
