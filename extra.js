@@ -1331,3 +1331,16 @@ for(const sec of document.querySelectorAll('section.media')){
  // 안내 문구의 저장 위치를 실제 폴더로
  fetch('recdir').then(r=>r.json()).then(j=>{window.DADAM_REC_DIR=j.path}).catch(()=>{});
 })();
+
+/* ---------- 44. 웹판 유튜브: 목록은 새 탭에서 고르고, 고른 영상은 바로보기 화면에서 재생 (링크 복사 후 돌아오면 자동, 끌어다 놓기도 됨) ---------- */
+(()=>{
+ if(isApp)return;const sec=$('youtube');if(!sec)return;
+ let last='';
+ const play=u=>{u=String(u||'').trim().split(/\s/)[0];if(!ytEmbed(u)||u===last)return false;last=u;openSite('youtube',u,'');return true};
+ const box=sec.querySelector('.viewerbox');
+ if(box){box.addEventListener('dragover',e=>{e.preventDefault()});box.addEventListener('drop',e=>{e.preventDefault();play(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain'))})}
+ addEventListener('focus',async()=>{ // 유튜브 탭에서 영상 링크를 복사하고 돌아오면 바로 재생
+  if(sec.hidden||!navigator.clipboard?.readText)return;
+  try{const t=await navigator.clipboard.readText();if(play(t))mstatus(sec,'복사한 영상을 바로보기 화면에서 재생합니다.')}catch(e){}
+ });
+})();

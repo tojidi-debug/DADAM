@@ -892,7 +892,7 @@ function openSite(kind,url,name,btn){
  const yt=kind==='youtube'&&ytEmbed(url);
  if(yt)ytWebVideo(url);
  if(yt){const f=document.createElement('iframe');f.src=yt;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';box.append(f);mstatus(sec,'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.');return}
- box.append(make('p','이 사이트는 웹판에서 화면 안에 넣을 수 없어 새 탭으로 열었습니다. 녹음(REC) 때 그 탭을 고르고 「탭 오디오도 공유」를 켜 주세요. (PC판은 이 화면 안에서 바로 보입니다)','viewerempty'));
+ box.append(make('p',kind==='youtube'?'유튜브 목록(홈·구독 등)은 유튜브가 막아 웹판 화면에 넣을 수 없어 새 탭에서 열었습니다. 보고 싶은 영상의 링크를 복사(또는 이 칸으로 끌어다 놓기)하면 여기서 바로 재생합니다.':'이 사이트는 웹판에서 화면 안에 넣을 수 없어 새 탭으로 열었습니다. 녹음(REC) 때 그 탭을 고르고 「탭 오디오도 공유」를 켜 주세요. (PC판은 이 화면 안에서 바로 보입니다)','viewerempty'));
  window.open(url,'dadam-player');
 }
 // 화면 만들기
