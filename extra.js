@@ -1608,7 +1608,7 @@ async function docText(f){
 
  /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
  const bar=typeof reviewBar==='function'?reviewBar():null;
- const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회사별 묶기';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
+ const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회사명';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
  const dl=document.createElement('datalist');dl.id='caseList';
  cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
  const kws=make('span',undefined,'kwchips');kwl.append(dl,kws); // 건명 칸은 위 도구 줄 끝에 (한 줄로)
