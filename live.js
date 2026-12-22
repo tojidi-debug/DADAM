@@ -120,7 +120,8 @@ const gapNote=(p,from,to,why)=>addSegments(p,[{speaker:'확인필요',start:0,te
 /* ---------- 전사 엔진 (Gemini / 로컬 Whisper) ---------- */
 const blobB64=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(blob)});
 async function geminiCall(parts,generationConfig){
- const d=await jsonFetch(base+(geminiModel||await discover())+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key()},body:JSON.stringify({contents:[{parts}],generationConfig})});
+ let d;try{d=await jsonFetch(base+(geminiModel||await discover())+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key()},body:JSON.stringify({contents:[{parts}],generationConfig})})}
+ catch(e){if(/오류 (429|5\d\d)/.test(e.message)&&typeof geminiCallT==='function')return geminiCallT(parts,generationConfig,180000);throw e}
  const c=d.candidates?.[0];
  const text=(c?.content?.parts||[]).filter(x=>!x.thought&&typeof x.text==='string').map(x=>x.text).join('').trim();
  if(!text)throw new Error('Gemini 응답이 비어 있습니다'+(d.promptFeedback?.blockReason?' ('+d.promptFeedback.blockReason+')':''));
@@ -344,7 +345,8 @@ async function runAI(action,button,statusId){
     const r=localSummary(p);if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
     p.notes=r;$('notes').value=r;await save();writeScript(p);status(statusId,'요약 완료 (내 PC에서 핵심 문장 뽑기 · Gemini 키를 연결하면 문장으로 정리된 요약도 만들 수 있습니다)');return}
    await geminiReady('Google Gemini에 현재 스크립트를 전송해 요약할까요? API 비용이 발생할 수 있습니다. 기밀 자료는 전송하지 마세요.');
-   const result=await geminiCall([{text:'다음 회의 스크립트를 한국어로 핵심 사실, 주요 질의·답변, 결정사항, 후속조치로 요약하세요. 스크립트에 없는 사실은 추가하지 말고, 각 항목에 근거 발언의 시각을 괄호로 적으세요.\n'+transcript()}],{});
+   let result;try{result=await geminiCall([{text:'다음 회의 스크립트를 한국어로 핵심 사실, 주요 질의·답변, 결정사항, 후속조치로 요약하세요. 스크립트에 없는 사실은 추가하지 말고, 각 항목에 근거 발언의 시각을 괄호로 적으세요.\n'+transcript()}],{})}
+   catch(e){if(!/오류 (429|5\d\d)|시간 초과|Failed to fetch/.test(e.message))throw e;const r=localSummary(p);if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');p.notes=r;$('notes').value=r;await save();writeScript(p);status(statusId,'Gemini 혼잡('+e.message+')으로 내 PC에서 핵심 문장 뽑기로 요약했습니다. 잠시 뒤 다시 누르면 Gemini 요약을 시도합니다.');return}
    if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
    p.notes=result;$('notes').value=result;await save();
   }else{
