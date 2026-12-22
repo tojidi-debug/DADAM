@@ -665,17 +665,21 @@ transcribePcm=async(pcm,rate,provider,p,statusId,model,batch)=>{
 })();
 
 /* ---------- 17. AI 활용(오타 수정) 개선: 시간 제한·재시도·동시 처리·이어하기 ---------- */
+let gmAlt=null;
+async function gmModels(){if(gmAlt)return gmAlt;try{const k=key();let ms=[],pg='';do{const r=await fetch(base+'models?pageSize=100'+(pg?'&pageToken='+encodeURIComponent(pg):''),{headers:{'x-goog-api-key':k}});if(!r.ok)break;const d=await r.json();ms.push(...(d.models||[]));pg=d.nextPageToken}while(pg);
+ const v=n=>parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[0,0])[1]);
+ gmAlt=ms.filter(m=>/^models\/gemini-\d+(?:\.\d+)?-flash(?:-lite)?$/.test(m.name)&&m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name).sort((a,b)=>(/lite/.test(a)-/lite/.test(b))||v(b)-v(a))}catch(e){gmAlt=[]}return gmAlt}
 async function geminiCallT(parts,cfg,ms=90000){
- let last;
- for(let t=0;t<3;t++){
-  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);
+ let last;const first=geminiModel||await discover(),alts=(await gmModels()).filter(m=>m!==first),order=[first,first,...alts.slice(0,3).flatMap(m=>[m,m])];
+ for(let t=0;t<order.length;t++){
+  const model=order[t],ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);
   try{
-   const model=geminiModel||await discover();
    const r=await fetch(base+model+':generateContent',{method:'POST',signal:ac.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key()},body:JSON.stringify({contents:[{parts}],generationConfig:cfg})});
-   if(r.status===429||r.status>=500){last=new Error('API 응답 오류 '+r.status+(r.status===429?' (사용량 한도, 잠시 후 다시)':''));await new Promise(z=>setTimeout(z,(t+1)*4000));continue}
+   if(r.status===429||r.status>=500){last=new Error('API 응답 오류 '+r.status+(r.status===503?' (Google 서버 혼잡)':r.status===429?' (사용량 한도)':''));await new Promise(z=>setTimeout(z,Math.min(20000,2500*2**(t%3))+Math.random()*1500));continue}
    if(!r.ok)throw new Error('API 응답 오류 '+r.status);
    const d=await r.json(),c=d.candidates?.[0],text=(c?.content?.parts||[]).filter(x=>!x.thought&&typeof x.text==='string').map(x=>x.text).join('').trim();
-   if(!text)throw new Error('Gemini 응답이 비어 있습니다');return text;
+   if(!text)throw new Error('Gemini 응답이 비어 있습니다');
+   if(model!==first)X.gmUsed=model.replace('models/','');return text;
   }catch(e){last=e.name==='AbortError'?new Error('응답 시간 초과('+Math.round(ms/1000)+'초)'):e;if(!/시간 초과|Failed to fetch|network/i.test(last.message))throw last}
   finally{clearTimeout(tm)}
  }
@@ -1009,7 +1013,7 @@ async function contextFix(){
    part.forEach(s=>s.ctxFixed=true);done+=part.length}
   catch(e){fail++;X.ctxErr=e.message}
   prog()}};
- await Promise.all([work(),work(),work()]);save(p).catch(()=>{});
+ await Promise.all([work(),work()]);save(p).catch(()=>{});
  if(!changes.length){info(fail?'맥락 교정 실패: '+X.ctxErr+' · 다시 누르면 남은 부분만 이어서 합니다.':'고칠 곳이 없었습니다 ('+done+'개 발언 확인).');return}
  // 바뀐 곳 확인 후 적용
  const d=document.createElement('dialog');d.className='ask wide ctxdlg';const lst=make('div',undefined,'ctxlist');
