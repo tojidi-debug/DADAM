@@ -115,6 +115,8 @@ function addSegments(p,segs,offset,dur){
    if(p.diar){ // 녹음 후 전체 화자 정리 결과가 있으면 그 구간의 화자로 (말소리가 전혀 없는 구간의 짧은·자신 없는 문장은 소음으로 보고 뺀다)
     const a=offset+(Number.isFinite(n)?n:0), b=Number.isFinite(e)?offset+e:a+1;let best=null,bo=0;
     for(const d of p.diar){if(d.end<=a)continue;if(d.start>=b)break;const o=Math.min(b,d.end)-Math.max(a,d.start);if(o>bo){bo=o;best=d}}
+    if(!best&&/^(네+|예+|아니요|아니오|아뇨|맞습니다|맞아요|그렇습니다|그렇죠|알겠습니다|네알겠습니다|좋습니다|그럼요)[.!?…]*$/.test(text.replace(/\s/g,''))&&(x.lp??0)>=-1.0){ // 짧은 대답은 목소리 구간이 잡히지 않아도 지우지 않고, 1.5초 안 가장 가까운 화자에게 붙인다
+     let nd=1.5;for(const d of p.diar){const dist=Math.max(0,d.start-b,a-d.end);if(dist<nd){nd=dist;best=d}}}
     if(!best&&((x.lp??0)<-0.6||text.replace(/\s/g,'').length<8))continue;
     who=best?diarName(p,best.spk,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
    }else who=Array.isArray(x.emb)?diarize(p,x.emb,text):(prevName&&prevName!=='확인필요'?prevName:(isQuestion(text)?'질의자1':'답변자1'));
@@ -283,7 +285,7 @@ async function transcribeAll(p,provider,statusId){
   status(statusId,'음성 파일 형식 변환 중…');const r=await fetch('asr/decode',{method:'POST',body:p.blob});if(!r.ok)throw new Error('음성 파일 형식을 읽지 못했습니다.');
   pcm=new Int16Array(await r.arrayBuffer());if(!pcm.length)throw new Error('음성을 찾지 못했습니다.')}
  if(provider==='gemini'&&pcm.length/RATE>600&&nativeAsr?.ready){provider='local';status(statusId,'10분 넘는 음성은 API 키를 쓰지 않고 로컬 AI로 받아씁니다.')} // 길이를 안 뒤 한 번 더 확인
- const t={speakers:[],segments:[],blob:p.blob,title:p.title,id:p.id};let fails=0;$('live').textContent='';liveRendered=0;
+ const t={speakers:[],segments:[],pauses:p.pauses||[],blob:p.blob,title:p.title,id:p.id};let fails=0;$('live').textContent='';liveRendered=0;
  if(provider==='local'){ // 로컬: 말이 끊기는 곳에서 미리 나눠 3조각씩 동시에 처리하고, 앞 조각부터 순서대로 화면에 쌓는다
   const parts=[];for(let from=0;from<pcm.length;){const to=cutPoint(pcm,from,60);parts.push([from,to]);from=to}
   const res=new Array(parts.length);let next=0,shown=0,done=0;const total=pcm.length/RATE,t0=Date.now();
@@ -356,7 +358,7 @@ async function runAI(action,button,statusId){
   if(action==='transcribe'&&provider==='gemini'&&nativeAsr?.ready&&((p.blob?.size||0)>10*1048576||(p.duration||0)>600)){provider='local';status(statusId,'10분 넘는 음성 파일은 API 키를 쓰지 않고 이 PC의 로컬 AI로 받아씁니다. 오타 수정·핵심 정리는 「AI 활용」에서 하세요.')} // 용량이 큰 파일은 API를 쓰지 않는다
   if(action==='summary'){
    if(!p.segments.length)throw new Error('요약할 스크립트가 없습니다.');
-   if(!$('geminiKey').value.trim()){ // Gemini 키가 없으면: 내 PC에서 핵심 문장(금액·결정·요청·질의)을 뽑아 정리 (외부 전송 없음)
+   if(!(window.dadamAIok?window.dadamAIok():$('geminiKey').value.trim())){ // Gemini 키가 없거나 「AI 모델 사용」이 꺼져 있으면: 내 PC에서 핵심 문장(금액·결정·요청·질의)을 뽑아 정리 (외부 전송 없음)
     const r=localSummary(p);if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
     p.notes=r;$('notes').value=r;await save();writeScript(p);status(statusId,'요약 완료 (내 PC에서 핵심 문장 뽑기 · Gemini 키를 연결하면 문장으로 정리된 요약도 만들 수 있습니다)');return}
    await geminiReady('Google Gemini에 현재 스크립트를 전송해 요약할까요? API 비용이 발생할 수 있습니다. 기밀 자료는 전송하지 마세요.');
@@ -1232,7 +1234,7 @@ const DEF_MEM=()=>({v:1,terms:DEF_TERMS,names:'',fixes:[{from:'전환 사체',to
 let MEM=DEF_MEM(), TERMS={words:[],fix:[]};
 function rebuildTerms(){const o=MEM.opt||{};const words=o.useTerms!==false?[...String(MEM.terms||'').split(/[,，\n]/),...String(MEM.names||'').split(/[,，\n]/)].map(x=>x.trim()).filter(Boolean):[];
  TERMS={words:[...new Set(words)],fix:o.useFix!==false?MEM.fixes.filter(f=>f.ok&&f.from&&f.to).map(f=>[f.from,f.to]):[]}}
-const termPrompt=(ext)=>[...new Set([...(!ext&&window.dadamMeetTerms?window.dadamMeetTerms():[]),...TERMS.words])] /* ext=외부 AI(Gemini)로 보낼 때: 참고자료·회의 맥락 용어는 빼고 이 PC 받아쓰기에만 쓴다 */.slice(0,60).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,10).map(x=>x.name).join(', '):'');
+const termPrompt=(ext)=>[...new Set([...(!ext&&window.dadamMeetTerms?window.dadamMeetTerms():[]),...TERMS.words])] /* ext=외부 AI(Gemini)로 보낼 때: 참고자료·회의 맥락 용어는 빼고 이 PC 받아쓰기에만 쓴다 */.slice(0,ext?60:28).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,ext?10:6).map(x=>x.name).join(', '):''); // 이 PC 받아쓰기(Whisper) 힌트는 224토큰 한도라 용어 28·이름 6개로 줄인다 (참고자료·맥락 용어가 앞에 온다)
 // AI 교정에 함께 보내는 '과거에 사람이 직접 고친 표기' (찾기·바꾸기·수정 이력, 최근·자주 쓴 것 우선 40개)
 const fixPrompt=()=>MEM.opt?.useFix===false?'':(MEM.fixes||[]).filter(f=>f.from&&f.to&&f.from!==f.to).sort((a,b)=>(b.count||1)-(a.count||1)).slice(0,40).map(f=>f.from+'→'+f.to).join(', ');
 function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a))t=t.split(a).join(b);return t}

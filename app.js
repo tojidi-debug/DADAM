@@ -33,7 +33,7 @@ async function history(){ // 한 줄 목록: 종류 · 제목 · 날짜/길이/�
    inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};inp.onblur=()=>done(true)};
   const del=make('button','삭제','hbtn hdel');del.onclick=async()=>{if(busy())return notice('현재 작업 완료 후 삭제해 주세요.');
    if(!await ask('「'+p.title+'」 회의 기록과 녹음 원본을 이 앱에서 지울까요? 되돌릴 수 없습니다. (RECORDING·문서\\DADAM NOTE 폴더에 따로 저장된 파일은 지우지 않습니다)','삭제','취소'))return;
-   await store('projects','delete',p.id);await store('audio','delete',p.id).catch(()=>{});if(current?.id===p.id){current=null;$('live').textContent='';liveRendered=0}history()};
+   await store('projects','delete',p.id);await store('audio','delete',p.id).catch(()=>{});await store('audio','delete',p.id+':video').catch(()=>{});if(current?.id===p.id){current=null;$('live').textContent='';liveRendered=0}history()};
   row.append(tag,name,meta,open,edit,del);node.append(row);
  }
 }
