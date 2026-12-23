@@ -540,7 +540,7 @@ renderReview=()=>{
 /* ---------- 12. 스크립트 읽어주기 (배속 조절) ---------- */
 const tts={on:false,i:0,rate:Number(lsGet('dadamTtsRate','1.25'))};
 function ttsVoice(){return speechSynthesis.getVoices().find(v=>/ko/i.test(v.lang))||null}
-function ttsStop(){tts.on=false;speechSynthesis.cancel();document.querySelectorAll('.seg.reading').forEach(r=>r.classList.remove('reading'));const b=$('ttsBtn');if(b)b.textContent='🔊 읽기'}
+function ttsStop(){tts.on=false;clearTimeout(tts.tm);speechSynthesis.cancel();document.querySelectorAll('.seg.reading').forEach(r=>r.classList.remove('reading'));const b=$('ttsBtn');if(b)b.textContent='🔊 읽기'}
 function ttsNext(){
  if(!tts.on||!current)return;const segs=current.segments;
  while(tts.i<segs.length&&!segs[tts.i].text?.trim())tts.i++;
@@ -548,7 +548,7 @@ function ttsNext(){
  const rows=$('segments').querySelectorAll('.seg');rows.forEach(r=>r.classList.remove('reading'));const row=rows[tts.i];if(row){row.classList.add('reading');row.scrollIntoView({behavior:'smooth',block:'center'})}
  const s=segs[tts.i],u=new SpeechSynthesisUtterance((document.querySelector('.ttsWho')?.checked?spName(current,s)+'. ':'')+s.text);
  u.lang='ko-KR';const v=ttsVoice();if(v)u.voice=v;u.rate=tts.rate;
- u.onend=()=>{if(!tts.on)return;tts.i++;ttsNext()};u.onerror=()=>{if(tts.on){tts.i++;ttsNext()}};
+ u.onend=()=>{if(!tts.on)return;tts.i++;let j=tts.i;while(j<segs.length&&!segs[j].text?.trim())j++;const gap=j<segs.length&&segs[j].speaker!==s.speaker?Math.round(700/tts.rate):0;gap?(tts.tm=setTimeout(()=>{if(tts.on)ttsNext()},gap)):ttsNext()}; // 화자가 바뀌면 잠깐 쉼u.onerror=()=>{if(tts.on){tts.i++;ttsNext()}};
  speechSynthesis.speak(u);
 }
 (()=>{
@@ -1644,7 +1644,7 @@ async function docText(f){
 
  /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
  const bar=typeof reviewBar==='function'?reviewBar():null;
- const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회사명 기재';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
+ const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회의명 기재';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
  const dl=document.createElement('datalist');dl.id='caseList';
  cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
  const kws=make('span',undefined,'kwchips');kwl.append(dl,kws); // 건명 칸은 위 도구 줄 끝에 (한 줄로)
@@ -1898,7 +1898,8 @@ setTimeout(()=>{const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar
  const who=bar.querySelector('.ttsWho')?.closest('label');
  if(who){for(const n of who.childNodes)if(n.nodeType===3&&/화자명/.test(n.textContent))n.textContent=' 화자명 읽기';who.title='「읽기」로 소리 내어 읽을 때 화자 이름도 함께 읽습니다 (화자 구분과는 관계없음)'}
  const sp=[...bar.querySelectorAll('button')].find(x=>/화자 나누기\/통합/.test(x.textContent)),ub=[...bar.querySelectorAll('button')].find(x=>x.textContent==='↩'),mm=[...bar.querySelectorAll('button')].find(x=>/마인드맵/.test(x.textContent)),cs=bar.querySelector('.casein');
- const anchor=who||null;if(sp&&anchor){anchor.after(sp);if(ub)sp.after(ub);if(mm)(ub||sp).after(mm)}if(cs)bar.append(cs);
+ if(who){const c=who.querySelector('input');if(c&&c.checked){c.checked=false;c.dispatchEvent(new Event('change'))}who.hidden=true;who.style.display='none'} // 화자명 읽기: 사용하지 않음
+ const anchor=bar.querySelector('select')||who||null;if(sp&&anchor){anchor.after(sp);if(ub)sp.after(ub);if(mm)(ub||sp).after(mm)}if(cs)bar.append(cs);
 },50);
 
 /* ---------- 53. v0.4.6: 마우스를 올렸을 때 나오는 설명을 심플한 말풍선으로 (브라우저 기본 노란 상자 대신) ---------- */
