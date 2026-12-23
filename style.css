@@ -760,3 +760,13 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .recrow .rgrp .mtline{margin:0!important}.recrow .rgrp #importBtn{margin-left:0!important}
 .recrow{column-gap:8px!important}.recrow .rgrp .mtline .mtctx{width:136px}
 .recbar .actions button.two,.recrow .actions button.scriptonly{padding:4px 8px}
+/* TV 채널 목록: 그룹 제목 + 한 줄에 2개씩 */
+#nav-tv{color:#5b3fa6;background:#efe9fb}#nav-tv.active{background:#6d4fc2;color:#fff}
+#tv .chcol.tvgrid{display:block}
+#tv .tvgroup{font-size:11.5px;font-weight:700;color:#6b5a4e;margin:7px 0 3px;padding-left:2px}
+#tv .tvgroup:first-child{margin-top:0}
+#tv .tvchips{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#tv .ch.tvch{font-size:12px;padding:4px 6px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tv .chlist h3 .tvCountry{font-size:11.5px;padding:1px 4px;margin-left:6px;font-weight:500}
+#tv .viewerbox video{display:block}
+#nav-tv.active .ni{color:#6d4fc2}

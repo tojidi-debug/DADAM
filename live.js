@@ -623,7 +623,8 @@ $('start').onclick=async()=>{
    liveOn=true;
   }catch(e){liveNote='실시간 전사 없이 녹음만 진행합니다 ('+e.message+').'}
   const source=media?'pc':$('recSource').value, useMic=source!=='pc', usePc=source!=='mic', tracks=[];let micStream=null, pcStream=null;
-  if(usePc&&media?.id==='radio'&&radioCap()){pcStream=radioCap();tracks.push(...pcStream.getAudioTracks())} // 라디오: 재생 중인 소리를 그대로 받는다(다른 PC 소리 섞이지 않음)
+  if(usePc&&media?.id==='tv'&&tvCap()){pcStream=tvCap();tracks.push(...pcStream.getAudioTracks())} // TV(HLS): 재생 중인 방송 소리만 받는다
+  else if(usePc&&media?.id==='radio'&&radioCap()){pcStream=radioCap();tracks.push(...pcStream.getAudioTracks())} // 라디오: 재생 중인 소리를 그대로 받는다(다른 PC 소리 섞이지 않음)
   else if(usePc){ // 재생 소리: PC판은 이 PC에서 나는 소리 전체, 웹판은 고른 탭의 소리(탭 오디오 공유 체크 필요)
    pcStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true,systemAudio:'include',...(media&&!isApp?{selfBrowserSurface:'include',preferCurrentTab:true}:{selfBrowserSurface:'exclude'})}) /* 웹판 라디오·유튜브는 이 탭 안에서 재생되므로 '이 탭'을 바로 고를 수 있게 */.catch(e=>{throw new Error('재생 소리 녹음을 시작하지 못했습니다 ('+(e.name==='NotAllowedError'?'공유를 취소함':e.message)+')')});
    pcStream.getVideoTracks().forEach(t=>t.stop());
@@ -982,6 +983,48 @@ function renderYtRecent(){if(isApp)return;const sec=$('youtube');if(!sec)return;
  const h=make('div',undefined,'ytrh');h.append(make('span','최근 연 영상'));const clr=make('button','지우기','chdel');clr.type='button';clr.title='최근 목록 모두 지우기';clr.onclick=()=>{if(confirm('최근 연 영상 목록을 지울까요?'))ytRecentSave([])};h.append(clr);box.append(h);
  a.forEach((x,i)=>{const row=make('div',undefined,'chrow'),b=make('button',undefined,'ch ytr');b.append(make('span',x.t||('영상 '+x.id),'ytrt'));b.type='button';b.title=(x.t?x.t+'\n':'')+x.u;b.onclick=()=>{sec.querySelector('.urlIn').value=x.u;openSite('youtube',x.u,x.t||'',b)};
   const del=make('button','✕','chdel');del.type='button';del.title='목록에서 빼기';del.onclick=()=>{const c=ytRecent();c.splice(i,1);ytRecentSave(c)};row.append(b,del);box.append(row)})}
+/* ---------- TV: 공식 스트림(HLS)·유튜브 라이브·방송사 온에어 화면 + 녹음·스크립트 ----------
+   kind: url=HLS 주소, kbs=KBS 온에어 주소 받기, yt=유튜브 채널의 지금 라이브, page=방송사 온에어 화면(PC판 바로보기 / 웹판은 막히면 새 창) */
+const YT='yt:';
+const TVCH={kr:[
+ ['뉴스 채널','YTN',YT+'UChlgI3UHCOnwUGzWzbJ3H5w'],['뉴스 채널','KBS News',YT+'UCcQTRi69dsVYHN3exePtZ1A'],['뉴스 채널','MBC NEWS',YT+'UCF4Wxdo3inmxP-Y59wXDsFw'],['뉴스 채널','SBS 뉴스',YT+'UCkinYTS9IHqOEwR1Sze2JTw'],['뉴스 채널','JTBC News',YT+'UCsU-I-vHLiaMfV_ceaYz5rQ'],['뉴스 채널','연합뉴스TV',YT+'UCTHCOPwqNfZ0uiKOvFyhGwg'],['뉴스 채널','채널A News',YT+'UCfq4V1DAuaojnr2ryvWNysw'],['뉴스 채널','TV조선 뉴스',YT+'UCWlV3Lz_55UaX4JsMj-z__Q'],['뉴스 채널','MBN News',YT+'UCG9aFJTZ-lMCHAiO1KJsirg'],
+ ['지상파','KBS1','kbs:11',KBS(11)],['지상파','KBS2','kbs:12',KBS(12)],['지상파','MBC','page:https://onair.imbc.com/','https://onair.imbc.com/'],['지상파','SBS','page:https://www.sbs.co.kr/live/S01','https://www.sbs.co.kr/live/S01'],['종편·보도','JTBC','page:https://onair.jtbc.co.kr/','https://onair.jtbc.co.kr/'],['종편·보도','tvN','page:https://www.tving.com/','https://www.tving.com/'],['종편·보도','TV조선','url:http://onair.cdn.tvchosun.com/origin1/_definst_/tvchosun_s1/playlist.m3u8','https://broadcast.tvchosun.com/onair/on.cstv'],['종편·보도','채널A','url:http://channelalive.ktcdn.co.kr/chalivepc/_definst_/atv2/playlist.m3u8','https://www.ichannela.com/'],['드라마·오락','tvN D ENT',YT+'UCsRIHt5FkbGc6cQtCxt-ufA'],['교육','EBS 1','url:https://ebsonair.ebs.co.kr/ebs1familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS 2','url:https://ebsonair.ebs.co.kr/ebs2familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS E','url:https://ebsonair.ebs.co.kr/plus3familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS kids','url:https://ebsonair.ebs.co.kr/ebsufamilypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS+ 1','url:https://ebsonair.ebs.co.kr/plus1familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS+ 2','url:https://ebsonair.ebs.co.kr/plus2familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['기타','아리랑TV','url:https://amdlive-ch04-ctnd-com.akamaized.net/arirang_4ch/smil:arirang_4ch.smil/playlist.m3u8','https://www.arirang.com/'],['기타','아리랑TV World','url:http://amdlive-ch01.ctnd.com.edgesuite.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8','https://www.arirang.com/'],['기타','국회방송','page:https://www.natv.go.kr/','https://www.natv.go.kr/']]};
+let tvEl=null,tvHls=null,tvCtx=null,tvDest=null,tvOut=null,tvPage='';
+const tvCap=()=>tvEl&&!tvEl.paused&&tvDest?tvDest.stream:null;
+window.dadamTvCap=tvCap;
+function stopTV(){tvHls?.destroy();tvHls=null;if(tvEl){tvEl.pause();tvEl.removeAttribute('src');tvEl.load()}const b=$('tv')?.querySelector('.viewerbox');b?.querySelector('webview,iframe')?.remove()}
+async function playTV(st,btn){
+ const sec=$('tv'),box=sec.querySelector('.viewerbox');stopRadio();stopTV();stopOtherViews('tv');
+ sec.querySelectorAll('.ch').forEach(b=>b.classList.toggle('on',b===btn));sec.querySelector('.viewerTitle').textContent=st[1];
+ const [k,v]=[st[2].slice(0,st[2].indexOf(':')),st[2].slice(st[2].indexOf(':')+1)];tvPage=st[3]||'';siteUrl.tv=tvPage;box.textContent='';
+ const frame=(url,note)=>{if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',url);w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));box.append(w)}
+  else{const f=document.createElement('iframe');f.src=url;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';f.style.cssText='width:100%;height:100%;border:0;background:#111';box.append(f)}
+  mstatus(sec,note)};
+ const tabNote=isApp?'재생 중 · 녹음(REC)을 누르면 이 PC에서 나는 소리를 녹음합니다.':'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.';
+ if(k===YT.slice(0,-1)){tvPage='https://www.youtube.com/channel/'+v+'/live';siteUrl.tv=tvPage;return frame('https://www.youtube.com/embed/live_stream?channel='+v+'&autoplay=1',tabNote+' (지금 라이브가 없으면 유튜브가 안내 화면을 보여 줍니다)')}
+ if(k==='page')return frame(v,isApp?tabNote+' (방송사 화면 · 로그인·이용권이 필요한 채널도 있습니다)':'방송사가 다른 사이트 안 표시를 막으면 빈 화면이 나옵니다. 그때는 「↗ 채널로 이동」으로 새 탭에서 보고, 녹음할 때 그 탭을 고르세요.');
+ // HLS: 영상 태그로 재생하고, 소리는 녹음용으로도 넘긴다
+ if(!isApp&&/^http:/.test(v)){box.append(make('p','이 채널은 보안 연결(https)이 아닌 주소라 웹판에서는 재생할 수 없습니다. PC판에서 보거나 「↗ 채널로 이동」을 누르세요.','viewerempty'));return mstatus(sec,'웹판에서 재생할 수 없는 채널입니다.')}
+ mstatus(sec,'연결 중…');
+ if(!tvEl){tvEl=document.createElement('video');tvEl.crossOrigin='anonymous';tvEl.playsInline=true;tvEl.controls=false}
+ tvEl.style.cssText='width:100%;height:100%;background:#000;object-fit:contain';box.append(tvEl);
+ try{
+  const url=k==='kbs'?await resolveStream(st[2]):v;
+  if(window.Hls&&Hls.isSupported()){tvHls=new Hls({xhrSetup:(xhr,u)=>{if(isApp&&/^https?:/i.test(u))xhr.open('GET',prox(u),true)}});tvHls.loadSource(isApp?url:url);tvHls.attachMedia(tvEl);
+   await new Promise((ok,no)=>{tvHls.on(Hls.Events.MANIFEST_PARSED,ok);tvHls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)no(new Error(d.details||d.type))});setTimeout(()=>no(new Error('응답 없음')),15000)})}
+  else tvEl.src=url;
+  await tvEl.play();
+  if(!tvCtx){tvCtx=new AudioContext();const src=tvCtx.createMediaElementSource(tvEl);tvOut=tvCtx.createGain();tvDest=tvCtx.createMediaStreamDestination();src.connect(tvOut);tvOut.connect(tvCtx.destination);src.connect(tvDest)}
+  tvCtx.resume();mstatus(sec,'재생 중 · 필요한 부분에서 녹음(REC)을 누르세요. (화면 공유 없이 이 방송 소리만 녹음합니다)');
+ }catch(e){console.warn('tv fail',e.message);stopTV();box.textContent='';
+  if(st[3]&&isApp)return frame(st[3],'바로 재생이 안 되어 방송사 화면으로 열었습니다 ('+e.message+'). '+tabNote);
+  box.append(make('p','이 채널을 바로 재생하지 못했습니다 ('+e.message+'). 해외 접속 차단·방송 시간 외·방송사 정책 때문일 수 있습니다. 「↗ 채널로 이동」을 눌러 보세요.','viewerempty'));mstatus(sec,'재생 실패: '+e.message)}
+}
+function renderTV(cc='kr'){const col=$('tv').querySelector('.chcol');col.textContent='';col.classList.add('tvgrid');let g='',wrap=null;
+ for(const st of TVCH[cc]||[]){if(st[0]!==g){g=st[0];col.append(make('div',g,'tvgroup'));wrap=make('div',undefined,'tvchips');col.append(wrap)}
+  const b=make('button',st[1],'ch tvch');b.type='button';b.title=st[1]+(st[2].startsWith(YT)?' · 유튜브 라이브':st[2].startsWith('page:')?' · 방송사 온에어 화면':' · 바로 재생');b.onclick=()=>playTV(st,b);wrap.append(b)}}
+window.dadamTV={TVCH,renderTV,playTV,stopTV};
+renderTV('kr');
 // 화면 만들기
 (()=>{
  const col=$('radio').querySelector('.chcol');col.classList.add('compact');let g='', wrap=null;
@@ -996,7 +1039,7 @@ function renderYtRecent(){if(isApp)return;const sec=$('youtube');if(!sec)return;
  for(const sec of document.querySelectorAll('section.media')){
   const kind=sec.id;
   sec.querySelector('.vFull').onclick=()=>{const b=sec.querySelector('.viewerbox');(document.fullscreenElement?document.exitFullscreen():b.requestFullscreen()).catch(()=>{})};
-  sec.querySelector('.vOpen').onclick=()=>{const w=sec.querySelector('webview');const u=kind==='radio'?radioPage:(w?w.getURL():siteUrl[kind]);if(u)window.open(u,'_blank');else mstatus(sec,'먼저 채널이나 링크를 여세요.')};
+  sec.querySelector('.vOpen').onclick=()=>{const w=sec.querySelector('webview');const u=kind==='radio'?radioPage:kind==='tv'?(tvPage||siteUrl.tv):(w?w.getURL():siteUrl[kind]);if(u)window.open(u,'_blank');else mstatus(sec,'먼저 채널이나 링크를 여세요.')};
   sec.querySelector('.mStart').onclick=async()=>{if(!(rec&&rec.state!=='inactive')&&!await mediaNotice())return;if(!$('title').value.trim())$('title').value=sec.querySelector('.viewerTitle').textContent+' 녹음';$('start').click()};
   sec.querySelector('.mPause').onclick=()=>$('pause').click();sec.querySelector('.mStop').onclick=()=>$('stop').click();sec.querySelector('.mSave').onclick=async()=>{ // 녹음 파일(wav)과 스크립트(txt)를 문서\DADAM NOTE 폴더에 다시 저장
    if(rec&&rec.state!=='inactive')return mstatus(sec,'녹음 중에는 중단(STOP)을 누르면 자동으로 저장됩니다.');
@@ -1017,6 +1060,7 @@ $('micLevel').addEventListener('change',()=>store('settings','put',$('micLevel')
 function applyVol(sec){
  const v=Number(sec.querySelector('.vVol').value)/100;
  if(sec.id==='radio'){if(radioOut)radioOut.gain.value=v;else if(radioEl)radioEl.volume=v;return}
+ if(sec.id==='tv'&&tvEl){if(tvOut)tvOut.gain.value=v;else tvEl.volume=v;return}
  const w=sec.querySelector('webview');if(w)w.executeJavaScript('document.querySelectorAll("video,audio").forEach(m=>m.volume='+v+')').catch(()=>{});
 }
 for(const sec of document.querySelectorAll('section.media')){
@@ -1047,17 +1091,17 @@ async function exportMedia(p,blob,ext){
 }
 
 // 한 번에 하나만 소리 나게: 다른 화면에서 재생 중인 유튜브·웹세미나 화면을 닫는다(녹음 중인 화면은 그대로)
-function stopOtherViews(keep){for(const k of ['youtube','webinar']){if(k===keep)continue;const sec=$(k), w=sec.querySelector('webview');if(w&&!(rec&&rec.state!=='inactive'&&recP?.mediaKind===k)){w.remove();sec.querySelector('.viewerbox').append(make('p','다른 화면을 재생해서 이 화면은 멈췄습니다. 링크를 다시 누르면 이어서 볼 수 있습니다.','viewerempty'));sec.querySelectorAll('.ch').forEach(b=>b.classList.remove('on'))}}}
+function stopOtherViews(keep){if(keep!=='tv'&&typeof stopTV==='function'&&!(rec&&rec.state!=='inactive'&&recP?.mediaKind==='tv'))stopTV();for(const k of ['youtube','webinar']){if(k===keep)continue;const sec=$(k), w=sec.querySelector('webview');if(w&&!(rec&&rec.state!=='inactive'&&recP?.mediaKind===k)){w.remove();sec.querySelector('.viewerbox').append(make('p','다른 화면을 재생해서 이 화면은 멈췄습니다. 링크를 다시 누르면 이어서 볼 수 있습니다.','viewerempty'));sec.querySelectorAll('.ch').forEach(b=>b.classList.remove('on'))}}}
 
 // 녹음 방식: 소리만 녹음(스크립트X) / 스크립트만 생성(녹음X) — 둘 중 하나만 고를 수 있다
 const mediaMode=sec=>sec.querySelector('.optAudio').checked?'audio':sec.querySelector('.optText').checked?'text':'both';
 for(const sec of document.querySelectorAll('section.media')){const a=sec.querySelector('.optAudio'), t=sec.querySelector('.optText');a.onchange=()=>{if(a.checked)t.checked=false};t.onchange=()=>{if(t.checked)a.checked=false}}
 
 /* ---------- 최소화 · 아래쪽 작은 재생 막대 ---------- */
-const mediaPlaying=k=>k==='radio'?!!(radioEl&&!radioEl.paused):!!$(k).querySelector('webview');
+const mediaPlaying=k=>k==='radio'?!!(radioEl&&!radioEl.paused):k==='tv'?!!(tvEl&&tvEl.isConnected&&!tvEl.paused)||!!$('tv').querySelector('webview'):!!$(k).querySelector('webview');
 for(const sec of document.querySelectorAll('section.media'))sec.querySelector('.vMini').onclick=()=>{sec.classList.add('mini');syncMini()};
 function miniTarget(){ // 재생 중인데 화면이 접혀 있거나 다른 메뉴를 보고 있으면 막대에 띄운다
- for(const k of ['radio','youtube','webinar']){const sec=$(k);if(mediaPlaying(k)&&(sec.classList.contains('mini')||sec.hidden))return sec}
+ for(const k of ['tv','radio','youtube','webinar']){const sec=$(k);if(mediaPlaying(k)&&(sec.classList.contains('mini')||sec.hidden))return sec}
  if(rec&&rec.state!=='inactive'&&recP?.mediaKind&&$(recP.mediaKind).hidden)return $(recP.mediaKind);return null}
 function syncMini(){
  const sec=miniTarget(), bar=$('miniBar');bar.hidden=!sec;if(!sec)return;
@@ -1236,18 +1280,19 @@ function rcapRender(){
 // 정지: 재생을 멈추고 아무것도 선택하지 않은 상태로(녹음 중이면 먼저 중단하라고 알림)
 for(const sec of document.querySelectorAll('section.media'))sec.querySelector('.vStop').onclick=()=>{
  if(rec&&rec.state!=='inactive'&&recP?.mediaKind===sec.id)return mstatus(sec,'녹음 중입니다. 먼저 중단(STOP)을 누르세요.');
- if(sec.id==='radio')stopRadio();else sec.querySelector('webview,iframe')?.remove();
+ if(sec.id==='radio')stopRadio();else if(sec.id==='tv')stopTV();else sec.querySelector('webview,iframe')?.remove();
  const box=sec.querySelector('.viewerbox');box.textContent='';box.append(make('p','정지했습니다. 채널이나 링크를 누르면 다시 재생합니다.','viewerempty'));
- sec.querySelector('.viewerTitle').textContent={radio:'라디오',youtube:'유튜브',webinar:'웹세미나'}[sec.id]+' 바로보기';sec.querySelectorAll('.ch').forEach(b=>b.classList.remove('on'));sec.classList.remove('mini');
+ sec.querySelector('.viewerTitle').textContent={tv:'TV',radio:'라디오',youtube:'유튜브',webinar:'웹세미나'}[sec.id]+' 바로보기';sec.querySelectorAll('.ch').forEach(b=>b.classList.remove('on'));sec.classList.remove('mini');
  if(sec.id==='youtube'){yt.vid='';yt.segs=[];yt.w=null;ytPanel.hidden=true}mstatus(sec,'정지했습니다.');syncMini()};
 
 // 바로보기 화면 안의 재생 조절: ❚❚ 멈춤 · ▶ 재생 · ■ 정지 (채널을 고르기 전에는 빈 화면)
 function mediaPause(sec,play){
  if(sec.id==='radio'){if(!radioEl)return;if(play){radioEl.play().catch(()=>{});radioCtx?.resume()}else radioEl.pause();return}
+ if(sec.id==='tv'&&tvEl&&tvEl.isConnected){if(play){tvEl.play().catch(()=>{});tvCtx?.resume()}else tvEl.pause();return}
  const w=sec.querySelector('webview');if(w)w.executeJavaScript(`document.querySelectorAll('video,audio').forEach(m=>{${play?'m.play()':'m.pause()'}})`).catch(()=>{});
 }
 setInterval(()=>{for(const sec of document.querySelectorAll('section.media')){
- const box=sec.querySelector('.viewerbox'), has=!!box.querySelector('canvas,webview,iframe');let c=box.querySelector('.vctl');
+ const box=sec.querySelector('.viewerbox'), has=!!box.querySelector('canvas,webview,iframe,video');let c=box.querySelector('.vctl');
  if(!has){c?.remove();continue}
  if(!c){c=make('div',undefined,'vctl');for(const [t,ti,fn] of [['❚❚','멈춤',()=>mediaPause(sec,false)],['▶','재생',()=>mediaPause(sec,true)],['■','정지',()=>sec.querySelector('.vStop').click()]]){const b=make('button',t);b.type='button';b.title=ti;b.onclick=e=>{e.stopPropagation();fn()};c.append(b)}box.append(c)}
  if(sec.id==='radio'&&radioEl){c.children[0].classList.toggle('on',!radioEl.paused);c.children[1].classList.toggle('on',radioEl.paused)}
