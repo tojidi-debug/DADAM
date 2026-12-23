@@ -989,10 +989,24 @@ const YT='yt:';
 const TVCH={kr:[
  ['뉴스 채널','YTN',YT+'UChlgI3UHCOnwUGzWzbJ3H5w'],['뉴스 채널','KBS News',YT+'UCcQTRi69dsVYHN3exePtZ1A'],['뉴스 채널','MBC NEWS',YT+'UCF4Wxdo3inmxP-Y59wXDsFw'],['뉴스 채널','SBS 뉴스',YT+'UCkinYTS9IHqOEwR1Sze2JTw'],['뉴스 채널','JTBC News',YT+'UCsU-I-vHLiaMfV_ceaYz5rQ'],['뉴스 채널','연합뉴스TV',YT+'UCTHCOPwqNfZ0uiKOvFyhGwg'],['뉴스 채널','채널A News',YT+'UCfq4V1DAuaojnr2ryvWNysw'],['뉴스 채널','TV조선 뉴스',YT+'UCWlV3Lz_55UaX4JsMj-z__Q'],['뉴스 채널','MBN News',YT+'UCG9aFJTZ-lMCHAiO1KJsirg'],
  ['지상파','KBS1','kbs:11',KBS(11)],['지상파','KBS2','kbs:12',KBS(12)],['지상파','MBC','page:https://onair.imbc.com/','https://onair.imbc.com/'],['지상파','SBS','page:https://www.sbs.co.kr/live/S01','https://www.sbs.co.kr/live/S01'],['종편·보도','JTBC','page:https://onair.jtbc.co.kr/','https://onair.jtbc.co.kr/'],['종편·보도','tvN','page:https://www.tving.com/','https://www.tving.com/'],['종편·보도','TV조선','url:http://onair.cdn.tvchosun.com/origin1/_definst_/tvchosun_s1/playlist.m3u8','https://broadcast.tvchosun.com/onair/on.cstv'],['종편·보도','채널A','url:http://channelalive.ktcdn.co.kr/chalivepc/_definst_/atv2/playlist.m3u8','https://www.ichannela.com/'],['드라마·오락','tvN D ENT',YT+'UCsRIHt5FkbGc6cQtCxt-ufA'],['교육','EBS 1','url:https://ebsonair.ebs.co.kr/ebs1familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS 2','url:https://ebsonair.ebs.co.kr/ebs2familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS E','url:https://ebsonair.ebs.co.kr/plus3familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS kids','url:https://ebsonair.ebs.co.kr/ebsufamilypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS+ 1','url:https://ebsonair.ebs.co.kr/plus1familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS+ 2','url:https://ebsonair.ebs.co.kr/plus2familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['기타','아리랑TV','url:https://amdlive-ch04-ctnd-com.akamaized.net/arirang_4ch/smil:arirang_4ch.smil/playlist.m3u8','https://www.arirang.com/'],['기타','아리랑TV World','url:http://amdlive-ch01.ctnd.com.edgesuite.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8','https://www.arirang.com/'],['기타','국회방송','page:https://www.natv.go.kr/','https://www.natv.go.kr/']]};
+// 유튜브 채널별 24시간 라이브 영상 번호 (2026-12-24 확인). 라이브가 바뀌면 PC판은 채널 라이브 화면에서 새 번호를 찾고, 웹판은 다음 방법으로 넘어간다
+const YT_LIVE={"UChlgI3UHCOnwUGzWzbJ3H5w": "9Qh1cWh_RHs", "UCcQTRi69dsVYHN3exePtZ1A": "0MOYlhl0thE", "UCF4Wxdo3inmxP-Y59wXDsFw": "8ldGIeE3-78", "UCkinYTS9IHqOEwR1Sze2JTw": "UbKBtaEZeP4", "UCsU-I-vHLiaMfV_ceaYz5rQ": "IpFiyLsmKq4", "UCTHCOPwqNfZ0uiKOvFyhGwg": "sFf89gvKmdY", "UCfq4V1DAuaojnr2ryvWNysw": "7D04bPf22N4", "UCWlV3Lz_55UaX4JsMj-z__Q": "XaljBh8WS3k", "UCG9aFJTZ-lMCHAiO1KJsirg": "c4QDSM9IT54", "UCsRIHt5FkbGc6cQtCxt-ufA": "WpvCQaOxA7s"};
 let tvEl=null,tvHls=null,tvCtx=null,tvDest=null,tvOut=null,tvPage='';
 const tvCap=()=>tvEl&&!tvEl.paused&&tvDest?tvDest.stream:null;
 window.dadamTvCap=tvCap;
 function stopTV(){tvHls?.destroy();tvHls=null;if(tvEl){tvEl.pause();tvEl.removeAttribute('src');tvEl.load()}const b=$('tv')?.querySelector('.viewerbox');b?.querySelector('webview,iframe')?.remove()}
+// 유튜브 라이브 재생: 영상 번호 → (안 되면) 채널의 지금 라이브 → (안 되면) 안내. 오류는 유튜브 IFrame API로 알아챈다
+let ytApiP=null;const ytApi=()=>ytApiP||(ytApiP=new Promise((ok,no)=>{if(window.YT?.Player)return ok(window.YT);const prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{prev?.();ok(window.YT)};const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>{ytApiP=null;no(new Error('유튜브 플레이어를 불러오지 못했습니다'))};document.head.append(sc);setTimeout(()=>no(new Error('유튜브 응답 없음')),12000)}));
+async function ytLivePlay(sec,box,ch,vid,note){
+ if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',vid?'https://www.youtube.com/embed/'+vid+'?autoplay=1':'https://www.youtube.com/embed/live_stream?channel='+ch+'&autoplay=1');w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));box.append(w);return mstatus(sec,note)}
+ sec.querySelector('.viewerTitle').dataset.tvch=ch;let YTo;try{YTo=await ytApi()}catch(e){const f=document.createElement('iframe');f.src='https://www.youtube.com/embed/'+(vid||('live_stream?channel='+ch))+(vid?'?':'&')+'autoplay=1';f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.style.cssText='width:100%;height:100%;border:0';box.append(f);return mstatus(sec,note)}
+ const fallback=()=>{box.querySelector('.ytbox')?.remove();const f=document.createElement('iframe');f.className='ytbox';f.src='https://www.youtube.com/embed/live_stream?channel='+ch+'&autoplay=1';f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.style.cssText='width:100%;height:100%;border:0';box.append(f);
+  mstatus(sec,'저장된 라이브가 끝나 채널의 지금 라이브로 열었습니다. 「볼 수 없습니다」가 나오면 「↗ 채널로 이동」을 누르세요. '+note)};
+ if(!vid)return fallback();
+ const d=make('div',undefined,'ytbox');d.style.cssText='width:100%;height:100%';const holder=document.createElement('div');d.append(holder);box.append(d);
+ new YTo.Player(holder,{width:'100%',height:'100%',videoId:vid,playerVars:{autoplay:1,playsinline:1,rel:0,origin:location.origin},
+  events:{onReady:e=>{e.target.playVideo?.();mstatus(sec,note)},onError:()=>{if(sec.querySelector('.viewerTitle').dataset.tvch===ch)fallback()}}});
+}
 async function playTV(st,btn){
  const sec=$('tv'),box=sec.querySelector('.viewerbox');stopRadio();stopTV();stopOtherViews('tv');
  sec.querySelectorAll('.ch').forEach(b=>b.classList.toggle('on',b===btn));sec.querySelector('.viewerTitle').textContent=st[1];
@@ -1001,7 +1015,10 @@ async function playTV(st,btn){
   else{const f=document.createElement('iframe');f.src=url;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';f.style.cssText='width:100%;height:100%;border:0;background:#111';box.append(f)}
   mstatus(sec,note)};
  const tabNote=isApp?'재생 중 · 녹음(REC)을 누르면 이 PC에서 나는 소리를 녹음합니다.':'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.';
- if(k===YT.slice(0,-1)){tvPage='https://www.youtube.com/channel/'+v+'/live';siteUrl.tv=tvPage;return frame('https://www.youtube.com/embed/live_stream?channel='+v+'&autoplay=1',tabNote+' (지금 라이브가 없으면 유튜브가 안내 화면을 보여 줍니다)')}
+ if(k===YT.slice(0,-1)){tvPage='https://www.youtube.com/channel/'+v+'/live';siteUrl.tv=tvPage;mstatus(sec,'라이브 찾는 중…');
+  let vid=YT_LIVE[v]||'';
+  if(isApp){try{const h=await (await fetch(prox(tvPage))).text();const m=h.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);if(m)vid=m[1]}catch(e){}}
+  return ytLivePlay(sec,box,v,vid,tabNote)}
  if(k==='page')return frame(v,isApp?tabNote+' (방송사 화면 · 로그인·이용권이 필요한 채널도 있습니다)':'방송사가 다른 사이트 안 표시를 막으면 빈 화면이 나옵니다. 그때는 「↗ 채널로 이동」으로 새 탭에서 보고, 녹음할 때 그 탭을 고르세요.');
  // HLS: 영상 태그로 재생하고, 소리는 녹음용으로도 넘긴다
  if(!isApp&&/^http:/.test(v)){box.append(make('p','이 채널은 보안 연결(https)이 아닌 주소라 웹판에서는 재생할 수 없습니다. PC판에서 보거나 「↗ 채널로 이동」을 누르세요.','viewerempty'));return mstatus(sec,'웹판에서 재생할 수 없는 채널입니다.')}
