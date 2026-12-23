@@ -1644,7 +1644,7 @@ async function docText(f){
 
  /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
  const bar=typeof reviewBar==='function'?reviewBar():null;
- const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회사명';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
+ const kwl=make('div',undefined,'kwline'),cs=document.createElement('input');cs.className='casein';cs.placeholder='📁회사명 기재';cs.title='이 회의가 어느 회사(심사 건) 것인지 적어 두는 칸입니다.\n예: 티에스모스트 → 같은 이름을 적은 회의끼리 「최근 회의 기록」에서 골라 볼 수 있습니다.';cs.setAttribute('list','caseList');
  const dl=document.createElement('datalist');dl.id='caseList';
  cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
  const kws=make('span',undefined,'kwchips');kwl.append(dl,kws); // 건명 칸은 위 도구 줄 끝에 (한 줄로)
@@ -1891,4 +1891,24 @@ async function docText(f){
    if(last&&last.id!==lastId){lastId=last.id;const qs=String(last.text).split(/(?<=[?？])\s*/).filter(x=>isQuestion(x)),q=qs[qs.length-1];
     if(q){const L=window.dadamMatSearch(q,3);if(L.length){show(lp,L,q);lp.prepend(make('div','❓ '+fmt(last.start)+' '+q.slice(0,60),'matq'))}}}}
   else if(!(rec&&rec.state!=='inactive'))lp.hidden=true}catch(e){}return r};
+})();
+
+/* ---------- 52. v0.4.6: 검토 도구 줄 순서 — 읽기·배속·화자명 읽기 | 👥 화자 나누기/통합 ↩ | 🧠 마인드맵 | 회사명 ---------- */
+setTimeout(()=>{const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar)return;
+ const who=bar.querySelector('.ttsWho')?.closest('label');
+ if(who){for(const n of who.childNodes)if(n.nodeType===3&&/화자명/.test(n.textContent))n.textContent=' 화자명 읽기';who.title='「읽기」로 소리 내어 읽을 때 화자 이름도 함께 읽습니다 (화자 구분과는 관계없음)'}
+ const sp=[...bar.querySelectorAll('button')].find(x=>/화자 나누기\/통합/.test(x.textContent)),ub=[...bar.querySelectorAll('button')].find(x=>x.textContent==='↩'),mm=[...bar.querySelectorAll('button')].find(x=>/마인드맵/.test(x.textContent)),cs=bar.querySelector('.casein');
+ const anchor=who||null;if(sp&&anchor){anchor.after(sp);if(ub)sp.after(ub);if(mm)(ub||sp).after(mm)}if(cs)bar.append(cs);
+},50);
+
+/* ---------- 53. v0.4.6: 마우스를 올렸을 때 나오는 설명을 심플한 말풍선으로 (브라우저 기본 노란 상자 대신) ---------- */
+(()=>{if(matchMedia('(hover:none)').matches)return; // 터치 기기는 기본 동작
+ const tip=document.createElement('div');tip.className='dtip';document.body.append(tip);let cur=null,tm=0;
+ const hide=()=>{clearTimeout(tm);tip.classList.remove('on');if(cur&&cur.dataset.tip!==undefined&&!cur.title)cur.title=cur.dataset.tip;cur=null};
+ document.addEventListener('mouseover',e=>{const el=e.target.closest?.('[title]');if(!el||el===cur)return;if(el.closest('dialog')&&!el.closest('dialog[open]'))return;
+  hide();const t=el.getAttribute('title');if(!t||!t.trim())return;cur=el;el.dataset.tip=t;el.removeAttribute('title'); // 기본 상자가 겹치지 않게 잠시 뺐다가 나갈 때 되돌린다
+  tm=setTimeout(()=>{if(cur!==el)return;tip.textContent=t;const r=el.getBoundingClientRect();tip.style.left='0px';tip.style.top='0px';tip.classList.add('on');
+   const w=tip.offsetWidth,h=tip.offsetHeight;let x=r.left+r.width/2-w/2,y=r.bottom+6;if(y+h>innerHeight-4)y=r.top-h-6;x=Math.max(6,Math.min(x,innerWidth-w-6));tip.style.left=x+'px';tip.style.top=y+'px'},350)},true);
+ document.addEventListener('mouseout',e=>{if(cur&&(!e.relatedTarget||!cur.contains(e.relatedTarget)))hide()},true);
+ addEventListener('scroll',hide,true);addEventListener('mousedown',hide,true);
 })();
