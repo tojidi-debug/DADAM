@@ -734,3 +734,10 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .mtline{gap:2px 3px}.mtline .mtctx,.mtline>button.compact{height:20px}
 .recbar #importBtn{align-self:stretch}
 .mtline .mtctx,.mtline>button.compact{height:21px}
+/* 웹판 유튜브 최근 연 영상 */
+.ytrecent{margin:6px 0 8px}.ytrh{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:#555;margin:0 0 2px}
+.ytrecent .chrow{display:flex;align-items:center;min-width:0}.ytrecent .ch.ytr{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-size:12px;font-weight:500;padding:3px 6px}
+.ytrecent .ch.ytr{display:flex;align-items:center;gap:6px;padding:2px 4px}.ytrecent .ytrt{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ytrecent .chrow .chdel{padding:0 4px;font-size:11px}.ytrecent .ytrh .chdel{font-size:11px;font-weight:500;color:#888;padding:0 4px}
+#youtube .ytrecent .chrow .ch.ytr{flex:1 1 0;width:0;min-width:0;padding:2px 4px;font-weight:500;font-size:12px}
+#youtube .ytrecent .ytrt{display:block}

@@ -917,8 +917,10 @@ async function loadFavs(kind){favs[kind]=(await store('settings','get','fav-'+ki
 function saveFavs(kind){store('settings','put',favs[kind],'fav-'+kind).catch(()=>{});renderFavs(kind)}
 function renderFavs(kind){
  const col=$(kind).querySelector('.chcol');col.textContent='';
- favs[kind].forEach(([n,u],i)=>{const row=make('div',undefined,'chrow'),b=make('button',n,'ch');b.type='button';b.title=u;b.onclick=()=>openSite(kind,u,n,b);
+ favs[kind].forEach(([n,u],i)=>{if(!isApp&&kind==='youtube'&&!ytEmbed(u)&&/youtube\.com\/?($|feed\/|playlist\?list=WL)/i.test(u))return; // 웹판: 유튜브가 막는 목록(홈·구독·나중에 볼·시청 기록)은 숨김
+const row=make('div',undefined,'chrow'),b=make('button',n,'ch');b.type='button';b.title=u;b.onclick=()=>openSite(kind,u,n,b);
   const del=make('button','✕','chdel');del.type='button';del.title='목록에서 빼기';del.onclick=()=>{favs[kind].splice(i,1);saveFavs(kind)};row.append(b,del);col.append(row)});
+ const h3=col.previousElementSibling;if(h3&&h3.tagName==='H3')h3.hidden=!col.children.length;
 }
 const siteUrl={};
 function openSite(kind,url,name,btn){
@@ -928,6 +930,7 @@ function openSite(kind,url,name,btn){
  if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',url);w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));if(kind==='youtube')ytWatch(w);w.addEventListener('page-title-updated',e=>{if(!name)sec.querySelector('.viewerTitle').textContent=e.title});box.append(w);mstatus(sec,'재생한 뒤 필요한 부분에서 녹음(REC)을 누르세요. (이 PC에서 나는 다른 소리도 함께 녹음되니 꺼 두세요)');return}
  const yt=kind==='youtube'&&ytEmbed(url);
  if(yt)ytWebVideo(url);
+ if(yt)ytRecentAdd(url,name);
  if(yt){const f=document.createElement('iframe');f.src=yt;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';box.append(f);mstatus(sec,'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.');return}
  // 새 탭은 열지 않는다. 유튜브 목록(홈·구독 등)은 유튜브가 화면 안 표시를 막아(X-Frame-Options) 안내만 하고, 영상 링크를 넣으면 여기서 재생
  if(kind==='youtube'){box.append(make('p','유튜브 목록(홈·구독 등)은 유튜브가 막아 웹판 바로보기에 띄울 수 없습니다. 영상 링크를 오른쪽 「링크 열기」에 붙여 넣거나 이 칸으로 끌어다 놓으면 여기서 바로 재생합니다. (PC판은 목록도 바로보기에서 보입니다)','viewerempty'));mstatus(sec,'영상 링크를 넣으면 바로보기에서 재생합니다.');return}
@@ -937,12 +940,24 @@ function openSite(kind,url,name,btn){
  box.append(f);window.open(url,fname);
  mstatus(sec,'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오 공유」를 켜 주세요.');
 }
+// 웹판 유튜브: 최근 연 영상 (최대 15개, 이 브라우저에만 저장)
+const YTR_KEY='dadamYtRecent';
+const ytRecent=()=>{try{return JSON.parse(localStorage.getItem(YTR_KEY)||'[]')}catch{return[]}};
+function ytRecentSave(a){try{localStorage.setItem(YTR_KEY,JSON.stringify(a.slice(0,15)))}catch{}renderYtRecent()}
+function ytRecentAdd(url,name){if(isApp)return;const id=(String(url).match(/(?:v=|live\/|shorts\/|embed\/|youtu\.be\/)([\w-]{11})/)||[])[1];if(!id)return;
+ const a=ytRecent().filter(x=>x.id!==id),old=ytRecent().find(x=>x.id===id),t=(name&&!/^https?:/.test(name)?name:'')||old?.t||'';a.unshift({id,u:url,t,at:Date.now()});ytRecentSave(a);
+ if(!t)fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id)).then(r=>r.ok?r.json():null).then(j=>{if(!j?.title)return;const b=ytRecent();const x=b.find(y=>y.id===id);if(x){x.t=j.title;ytRecentSave(b)}}).catch(()=>{})}
+function renderYtRecent(){if(isApp)return;const sec=$('youtube');if(!sec)return;let box=sec.querySelector('.ytrecent');
+ if(!box){box=make('div',undefined,'ytrecent');sec.querySelector('.chcol').after(box)}box.textContent='';const a=ytRecent();if(!a.length)return;
+ const h=make('div',undefined,'ytrh');h.append(make('span','최근 연 영상'));const clr=make('button','지우기','chdel');clr.type='button';clr.title='최근 목록 모두 지우기';clr.onclick=()=>{if(confirm('최근 연 영상 목록을 지울까요?'))ytRecentSave([])};h.append(clr);box.append(h);
+ a.forEach((x,i)=>{const row=make('div',undefined,'chrow'),b=make('button',undefined,'ch ytr');b.append(make('span',x.t||('영상 '+x.id),'ytrt'));b.type='button';b.title=(x.t?x.t+'\n':'')+x.u;b.onclick=()=>{sec.querySelector('.urlIn').value=x.u;openSite('youtube',x.u,x.t||'',b)};
+  const del=make('button','✕','chdel');del.type='button';del.title='목록에서 빼기';del.onclick=()=>{const c=ytRecent();c.splice(i,1);ytRecentSave(c)};row.append(b,del);box.append(row)})}
 // 화면 만들기
 (()=>{
  const col=$('radio').querySelector('.chcol');col.classList.add('compact');let g='', wrap=null;
  for(const st of STATIONS){if(st[0]!==g){g=st[0];const row=make('div',undefined,'chline');row.append(make('span',g,'chgname'));wrap=make('div',undefined,'chchips');row.append(wrap);col.append(row)}
   const b=make('button',st[1].replace(/^YTN |^EBS /,''),'ch chip');b.type='button';b.title=st[0]+' '+st[1];b.onclick=()=>playRadio(st,b);wrap.append(b)} // 방송사별 한 줄에 채널을 나란히
- for(const kind of ['youtube','webinar']){const sec=$(kind);loadFavs(kind);
+ for(const kind of ['youtube','webinar']){const sec=$(kind);loadFavs(kind);if(kind==='youtube')renderYtRecent();
   sec.querySelector('.urlGo').onclick=()=>openSite(kind,sec.querySelector('.urlIn').value);
   sec.querySelector('.urlIn').addEventListener('keydown',e=>{if(e.key==='Enter')openSite(kind,e.target.value)});
   sec.querySelector('.vStar').onclick=()=>{const w=sec.querySelector('webview');const u=w?w.getURL():siteUrl[kind];if(!u)return mstatus(sec,'먼저 링크를 여세요.');
