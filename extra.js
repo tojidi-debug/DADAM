@@ -689,6 +689,7 @@ $('fixTypos').onclick=async()=>{
  const p=liveTarget(),b=$('fixTypos');
  if(!p?.segments?.length)return status('fixStatus','고칠 스크립트가 없습니다.');
  if(rec&&rec.state!=='inactive')return status('fixStatus','녹음을 마친 뒤 실행하세요. (녹음 중에는 스크립트가 계속 바뀝니다)');
+ if(!$('geminiKey').value.trim()){const n=await window.dadamLocalFix(p,true);status('fixStatus','AI 활용(내 PC): 용어사전·바꾸기 내역으로 '+n+'개 발언 수정 · 핵심 문장 정리는 「스크립트 검토」 핵심사항 칸에 넣었습니다. (Gemini 키를 연결하면 문맥으로 오타까지 고칩니다)');return}
  try{
   await geminiReady('스크립트 글자(음성 아님)를 Google Gemini로 보내 오타를 고치고 핵심을 정리합니다. 기밀 자료라면 보내기 전에 확인하세요. 계속할까요?','보내기','취소');
   b.disabled=true;
@@ -998,6 +999,7 @@ async function contextFix(){
  const flagged=p.segments.filter(s=>checkReasons(s).length&&!s.ctxFixed&&!/^\[/.test(s.text));
  const list=flagged.length?flagged:p.segments.filter(s=>!s.ctxFixed&&s.text.trim()&&!/^\[/.test(s.text));
  if(!list.length)return info('교정할 발언이 없습니다. (이미 모두 맥락 교정됨)');
+ if(!$('geminiKey').value.trim()){const n=await window.dadamLocalFix(p,false);return info('맥락 교정(내 PC): 용어사전·바꾸기 내역·참고자료 용어로 '+n+'개 발언 수정 · Gemini 키를 연결하면 문맥으로 더 고칩니다.')}
  try{await geminiReady('발언 '+list.length+'개'+(flagged.length?'([확인 필요])':'')+'의 글자를 앞뒤 문맥과 함께 Google Gemini로 보내, 잘못 알아들은 말을 회계·감사·경영 맥락에 맞는 용어로 고칩니다. (음성은 보내지 않습니다) 계속할까요?','보내기','취소')}catch(e){return info(e.message)}
  const idx=new Map(p.segments.map((s,i)=>[s.id,i])),batches=[];for(let i=0;i<list.length;i+=15)batches.push(list.slice(i,i+15));
  const changes=[];let done=0,fail=0,next=0;const t0=Date.now();
@@ -1483,9 +1485,10 @@ async function docText(f){
  const inp=document.createElement('input');inp.type='file';inp.multiple=true;inp.hidden=true;inp.accept='.pdf,.docx,.xlsx,.pptx,.hwpx,.txt,.md,.csv';
  const paint=()=>{info.textContent=pend.length?'용어 '+pend.length+'개':'';info.title=pend.length?'참고자료에서 뽑은 용어 (이 PC 받아쓰기에만 사용): '+pend.join(', '):'';clr.hidden=!pend.length};
  btn.onclick=()=>inp.click();
- clr.onclick=()=>{pend=[];lsSet('dadamMeetTerms','[]');paint()};
+ clr.onclick=()=>{pend=[];window.dadamMat=[];lsSet('dadamMeetTerms','[]');paint()};
  inp.onchange=async()=>{const fs=[...inp.files];inp.value='';if(!fs.length)return;info.textContent='자료 읽는 중…';let txt='',bad=[];
-  for(const f of fs){try{txt+='\n'+await docText(f)}catch(e){bad.push(e.message)}}
+  window.dadamMat=[]; // 참고자료 본문은 이 화면 메모리에만 (저장·전송 안 함, 새로고침하면 사라짐)
+  for(const f of fs){try{const t=await docText(f);txt+='\n'+t;window.dadamMat.push({name:f.name,text:t})}catch(e){bad.push(e.message)}}
   const t=meetTermsFrom(txt);pend=t;lsSet('dadamMeetTerms',JSON.stringify(t));paint();
   if(current&&!(rec&&rec.state!=='inactive')&&current.segments?.length===0)current.terms=[...t];
   if(bad.length)notice(bad.join(' / '));else if(!t.length)notice('자료에서 뽑을 용어를 찾지 못했습니다 (스캔 PDF는 글자가 없어 못 읽습니다).');
@@ -1612,7 +1615,7 @@ async function docText(f){
  const dl=document.createElement('datalist');dl.id='caseList';
  cs.onchange=async()=>{if(!current)return;current.caseName=cs.value.trim();await save().catch(()=>{});history().catch(()=>{})};
  const kws=make('span',undefined,'kwchips');kwl.append(dl,kws); // 건명 칸은 위 도구 줄 끝에 (한 줄로)
- const ask=document.createElement('input');ask.type='search';ask.className='rvask';ask.placeholder='❓ 이 회의에 질문 (Enter)';ask.title='예: 제출기한은? 금액 얘기한 곳은? · 답마다 근거 발언 시각을 눌러 들을 수 있습니다';
+ const ask=document.createElement('input');ask.type='search';ask.className='rvask';ask.placeholder='❓ 이 회의에 질문 (AI 활용)';ask.title='예: 제출기한은? 금액 얘기한 곳은? · 답마다 근거 발언 시각을 눌러 들을 수 있습니다';
  const mmBtn=make('button','🧠 마인드맵','compact outline');mmBtn.type='button';mmBtn.title='주제 → 논점 → 근거 발언으로 한눈에 (가지를 누르면 그 부분 재생)';
  const ans=make('div','','rvans');ans.hidden=true;
  if(bar){bar.append(mmBtn);bar.after(kwl);kwl.after(ask);ask.after(ans);setTimeout(()=>bar.append(cs),0)} // 다른 버튼이 다 붙은 뒤 맨 끝에
@@ -1818,4 +1821,41 @@ async function docText(f){
  const ft=$('fixTypos');if(ft)ft.before(mk());
  const bar=typeof reviewBar==='function'?reviewBar():null;if(bar)bar.prepend(mk());
  for(const r of document.querySelectorAll('section.media .radiorec'))r.append(mk()); // 라디오·유튜브·웹세미나 녹음 줄에도
+})();
+
+/* ---------- 51. v0.4.6: 키 없이 고치기(AI 활용·맥락 교정 대체) · 참고자료에서 찾기 · 녹음 중 참고자료 자동 찾기 ---------- */
+(()=>{
+ const segsOf=p=>(p?.segments||[]).filter(s=>s.text?.trim()&&!/^\[/.test(s.text));
+ // 키가 없을 때: 용어사전·「모두 바꾸기」 내역(TERMS)과 금액 표기를 다시 적용하고, 핵심 문장을 원문에서 골라 정리 (외부 전송 없음)
+ window.dadamLocalFix=async(p,withSummary)=>{let n=0;
+  for(const s of segsOf(p)){const t=(window.dadamAmt||(x=>x))(fixTerms(s.text));if(t!==s.text){if(!s.original)s.original=s.text;s.text=t;n++}}
+  if(withSummary&&window.dadamLocalTpl){const mm=String(p.notes||'').match(/\n*■ 메모 정리 \([^)]*\)[\s\S]*$/);p.notes=window.dadamLocalTpl(p,'general')+(mm?'\n\n'+mm[0].trim():'');if(current===p)$('notes').value=p.notes}
+  await save(p).catch(()=>{});const box=$('live');if(box){box.textContent='';liveRendered=0;renderLive(p)}if(current===p&&typeof renderReview==='function')renderReview();return n};
+ // 참고자료 문장 나누기·찾기 (이 PC 메모리 안에서만)
+ const sents=()=>{const out=[];for(const m of window.dadamMat||[])for(const x of String(m.text).split(/(?<=[.!?。다요])\s+|\n+/)){const t=x.trim();if(t.length<6)continue;for(let i=0;i<t.length;i+=220)out.push({name:m.name,text:t.slice(i,i+220)})}return out};
+ const STOP=/^(이|그|저|것|수|등|및|또는|그리고|있습니다|합니다|입니다|있나요|인가요|무엇|어떻게|얼마|언제|어디|누가|관련|대해|대한|부분|내용|질문|말씀|주시|해주|이번|해당)$/;
+ const toks=q=>String(q).replace(/[?？.!,·()\[\]"'“”]/g,' ').split(/\s+/).map(w=>w.replace(/(은|는|이|가|을|를|에|에서|의|로|으로|와|과|도|만|이요|요|입니까|습니까|나요)$/,'')).filter(w=>w.length>=2&&!STOP.test(w));
+ window.dadamMatSearch=(q,k=5)=>{const T=[...new Set(toks(q))];if(!T.length)return [];const num=(String(q).match(/\d[\d,.]*/g)||[]);
+  return sents().map(x=>({...x,v:T.reduce((a,w)=>a+(x.text.includes(w)?(w.length>=3?3:2):0),0)+num.reduce((a,d)=>a+(x.text.includes(d)?3:0),0)})).filter(x=>x.v>=3).sort((a,b)=>b.v-a.v).slice(0,k)};
+ const noMat=()=>!(window.dadamMat||[]).length;
+ const NOMAT='📎 참고자료를 먼저 넣으세요 (녹음 화면 「+ 파일」 옆 「참고자료」 · 새로고침하면 다시 넣어야 합니다)';
+ const show=(el,list,q)=>{el.hidden=false;el.replaceChildren();if(noMat()){el.textContent=NOMAT;return}
+  if(!list.length){el.textContent='「'+String(q).slice(0,30)+'」 관련 문장을 참고자료에서 찾지 못했습니다.';return}
+  el.append(make('div','📎 참고자료 관련 문장 '+list.length+'개 (이 PC에서 찾음)','mathead'));for(const x of list){const r=make('div',undefined,'matrow');r.append(make('span',x.name.replace(/\.\w+$/,''),'matname'),document.createTextNode(' '+x.text));el.append(r)}};
+ // 검토 화면: 질문칸 옆 절반에 「참고자료에서 찾기」 + 「녹음 중 참고자료 찾기」 켜기
+ const ask=document.querySelector('.rvask');
+ if(ask){const row=make('div',undefined,'askrow2');ask.before(row);row.append(ask);
+  const mq=document.createElement('input');mq.type='search';mq.className='rvmat';mq.placeholder='📎 참고자료에서 찾기 (Enter)';mq.title='넣어 둔 참고자료(PDF·워드·엑셀 등)에서 관련 문장을 찾습니다. 이 PC 메모리 안에서만 찾고 외부로 보내지 않습니다.';
+  const auto=make('button','🎙 녹음 중 참고자료 찾기','compact outline matauto');auto.type='button';auto.title='켜 두면 녹음 중 질문이 나올 때마다 참고자료에서 관련 문장을 찾아 실시간 스크립트 아래에 띄웁니다 (이 PC 안에서만)';
+  let on=lsGet('dadamMatAuto','0')==='1';const paint=()=>{auto.classList.toggle('on',on);auto.setAttribute('aria-pressed',String(on))};paint();
+  auto.onclick=()=>{on=!on;lsSet('dadamMatAuto',on?'1':'0');paint();window.dadamMatAutoOn=on;if(on&&noMat())notice(NOMAT)};window.dadamMatAutoOn=on;
+  row.append(mq,auto);const res=make('div','','rvans rvmatres');res.hidden=true;row.after(res);
+  mq.onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const q=mq.value.trim();if(!q)return;show(res,window.dadamMatSearch(q),q)}}
+ // 녹음 중: 새로 확정된 발언이 질문이면 참고자료에서 찾아 실시간 스크립트 아래에 띄운다
+ const live=$('live');if(!live)return;const lp=make('div','','rvans livemat');lp.hidden=true;live.after(lp);let lastId=null;
+ const _rl=renderLive;renderLive=(p,...a)=>{const r=_rl(p,...a);try{
+  if(window.dadamMatAutoOn&&rec&&rec.state!=='inactive'&&!noMat()){const S=segsOf(p),last=S[S.length-1];
+   if(last&&last.id!==lastId){lastId=last.id;const qs=String(last.text).split(/(?<=[?？])\s*/).filter(x=>isQuestion(x)),q=qs[qs.length-1];
+    if(q){const L=window.dadamMatSearch(q,3);if(L.length){show(lp,L,q);lp.prepend(make('div','❓ '+fmt(last.start)+' '+q.slice(0,60),'matq'))}}}}
+  else if(!(rec&&rec.state!=='inactive'))lp.hidden=true}catch(e){}return r};
 })();
