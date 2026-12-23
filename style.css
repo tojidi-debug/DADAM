@@ -741,3 +741,12 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .ytrecent .chrow .chdel{padding:0 4px;font-size:11px}.ytrecent .ytrh .chdel{font-size:11px;font-weight:500;color:#888;padding:0 4px}
 #youtube .ytrecent .chrow .ch.ytr{flex:1 1 0;width:0;min-width:0;padding:2px 4px;font-weight:500;font-size:12px}
 #youtube .ytrecent .ytrt{display:block}
+/* v0.4.6: 관리 화면 두 칸 높이 맞춤 — 메모리 칸을 설정 칸 높이까지 늘리고 입력칸이 남는 높이를 채움 */
+@media(min-width:901px){
+.admingrid{align-items:stretch}
+#admin .adminMem{display:flex;flex-direction:column}
+#admin .adminMem .mempane{flex:1;display:flex;flex-direction:column;min-height:0}
+#admin .adminMem .mempane>div{flex:1;display:flex;flex-direction:column}
+#admin .adminMem .mempane textarea{flex:2;min-height:70px;resize:none}
+#admin .adminMem .mempane textarea+label+textarea{flex:1}
+#admin .adminMem>.askrow{margin-top:8px}}
