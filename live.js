@@ -396,6 +396,9 @@ async function runAI(action,button,statusId){
    p.notes=result;$('notes').value=result;await save();
   }else{
    if(!p.blob?.size)throw new Error('음성 원본이 없습니다.');
+   if(provider==='gemini'&&window.dadamUseAI){ // 키가 없거나·틀리거나·「AI 모델 사용」이 꺼져 있으면 묻고, 「아니오」면 이 PC의 로컬 AI로 받아쓴다
+    const u=await window.dadamUseAI('스크립트 생성');if(u===null)throw new Error('API 키를 입력한 뒤 「스크립트 생성 재시도」를 누르세요.');
+    if(!u){provider='local';status(statusId,'API 키를 쓰지 않고 이 PC의 로컬 AI로 받아씁니다 (음성은 밖으로 보내지 않음).')}}
    if(provider==='gemini')await geminiReady('Google Gemini에 선택된 음성 원본 전체를 약 4분 단위로 나누어 전송할까요? API 비용이 발생할 수 있습니다. 기밀 자료는 전송하지 마세요.');
    else await localReady();
    const t=await transcribeAll(p,provider,statusId);
