@@ -48,7 +48,7 @@ async function linkedBlob(p){ // 연결해 둔 내 PC 파일을 다시 연다(�
  if(!p.fileHandle)return null;try{if(await p.fileHandle.queryPermission({mode:'read'})!=='granted'&&await p.fileHandle.requestPermission({mode:'read'})!=='granted')return null;return await p.fileHandle.getFile()}catch(e){return null}}
 $('chooseFolder').onclick=chooseFolder;$('importBtn').onclick=async()=>{if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
  if(!window.showOpenFilePicker)return $('file').click();
- let h;try{const dir=await store('settings','get','audioDir').catch(()=>null);[h]=await showOpenFilePicker({id:'dadam-audio',...(dir?{startIn:dir}:{}),types:[{description:'음성·영상 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.aac','.flac','.ogg','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp']}}]})}catch(e){return}
+ let h;try{const dir=await store('settings','get','audioDir').catch(()=>null);[h]=await showOpenFilePicker({id:'dadam-audio',...(dir?{startIn:dir}:{}),types:[{description:'음성·영상 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.opus','.aac','.flac','.ogg','.oga','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp','.wmv','.avi']}}]})}catch(e){return}
  const f=await h.getFile();audioBusy=true;buttons(false);let ok=false;
  try{await addAudio(f,f.name,0,h);ok=true}catch(x){status('recordStatus','불러오기 실패: '+x.message)}
  audioBusy=false;buttons(false);if(ok)await runAI('transcribe',$('convert'),'jobStatus')};

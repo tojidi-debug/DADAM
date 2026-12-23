@@ -275,15 +275,26 @@ function cutPoint(pcm,from,sec=FULL_SEC){ // 구간 끝 15초 안에서 가장 �
  let best=end,low=Infinity;for(let s=end-15*RATE;s+4000<=end;s+=4000){const e=rms(pcm,s,s+4000);if(e<low){low=e;best=s+2000}}
  return best;
 }
+/* 브라우저가 바로 못 여는 형식(wma·amr 등): PC판은 음성 엔진(PyAV)이, 웹판은 이 PC 브라우저 안의 ffmpeg로 16kHz 모노 PCM으로 바꾼다 (파일은 밖으로 보내지 않음) */
+const FF_CDN='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/';let ffCore=null;
+async function ffLoad(note){if(ffCore)return ffCore;note&&note('형식 변환 도구 준비 중… (처음 한 번 약 30MB 내려받음, 파일은 이 PC 안에서만 변환)');
+ if(!window.createFFmpegCore)await new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=FF_CDN+'ffmpeg-core.js';sc.onload=ok;sc.onerror=()=>no(new Error('형식 변환 도구를 불러오지 못했습니다 (인터넷 연결 확인)'));document.head.append(sc)});
+ ffCore=await window.createFFmpegCore({mainScriptUrlOrBlob:FF_CDN+'ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL:FF_CDN+'ffmpeg-core.wasm'}))});return ffCore}
+async function decodeFallback(blob,note){
+ if(nativeAsr?.ready){note&&note('음성 파일 형식 변환 중…');const r=await fetch('asr/decode',{method:'POST',body:blob});if(!r.ok)throw new Error('음성 파일 형식을 읽지 못했습니다.');const pcm=new Int16Array(await r.arrayBuffer());if(!pcm.length)throw new Error('음성을 찾지 못했습니다.');return pcm}
+ const c=await ffLoad(note);note&&note('음성 파일 형식 변환 중… (이 PC 안에서)');
+ const ext=((blob.name||'').match(/\.(\w{1,5})$/)||[,'bin'])[1].toLowerCase(),inn='in.'+ext;
+ c.FS.writeFile(inn,new Uint8Array(await blob.arrayBuffer()));
+ try{c.exec('-nostdin','-y','-i',inn,'-vn','-ac','1','-ar','16000','-f','s16le','out.pcm');const o=c.FS.readFile('out.pcm');if(!o.length)throw new Error('음성을 찾지 못했습니다.');return new Int16Array(o.buffer,o.byteOffset,o.byteLength>>1).slice()}
+ catch(e){throw new Error('이 파일의 음성을 읽지 못했습니다'+(e.message?' ('+e.message+')':''))}
+ finally{for(const f of [inn,'out.pcm'])try{c.FS.unlink(f)}catch{}if(c.reset)try{c.reset()}catch{}}}
+window.dadamDecodeFallback=decodeFallback;
 async function transcribeAll(p,provider,statusId){
  status(statusId,'음성 파일 해석 중…');
  let pcm;
  try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await p.blob.arrayBuffer());
   pcm=new Int16Array(buf.length);const mix=new Float32Array(buf.length);for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}pcm.set(toInt16(mix))}
- catch(e){ // wma처럼 브라우저가 못 여는 형식: PC판은 음성 인식 엔진으로 변환한다
-  if(!nativeAsr?.ready)throw new Error('이 형식은 여기서 열 수 없습니다. (PC판은 wma 등도 변환합니다) mp3·m4a·wav로 바꿔 넣어 주세요.');
-  status(statusId,'음성 파일 형식 변환 중…');const r=await fetch('asr/decode',{method:'POST',body:p.blob});if(!r.ok)throw new Error('음성 파일 형식을 읽지 못했습니다.');
-  pcm=new Int16Array(await r.arrayBuffer());if(!pcm.length)throw new Error('음성을 찾지 못했습니다.')}
+ catch(e){pcm=await decodeFallback(p.blob,m=>status(statusId,m))} // wma 등
  if(provider==='gemini'&&pcm.length/RATE>600&&nativeAsr?.ready){provider='local';status(statusId,'10분 넘는 음성은 API 키를 쓰지 않고 로컬 AI로 받아씁니다.')} // 길이를 안 뒤 한 번 더 확인
  const t={speakers:[],segments:[],pauses:p.pauses||[],blob:p.blob,title:p.title,id:p.id};let fails=0;$('live').textContent='';liveRendered=0;
  if(provider==='local'){ // 로컬: 말이 끊기는 곳에서 미리 나눠 3조각씩 동시에 처리하고, 앞 조각부터 순서대로 화면에 쌓는다
@@ -717,7 +728,7 @@ $('loadScript').onclick=()=>{if(audioBusy||saving||(rec&&rec.state!=='inactive')
 $('scriptFile').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
  // 음성 녹음 파일이면 원본으로 가져와 바로 스크립트로 변환한다.
- if(/^(audio|video)\//.test(f.type)||/\.(wav|mp3|m4a|webm|ogg|mp4|aac|flac|wma)$/i.test(f.name)){show('home');return $('file').onchange({target:{files:[f],value:''}})}
+ if(/^(audio|video)\//.test(f.type)||/\.(wav|mp3|m4a|webm|ogg|oga|opus|mp4|aac|flac|wma|amr|3gp|mov|mkv|wmv|avi)$/i.test(f.name)){show('home');return $('file').onchange({target:{files:[f],value:''}})}
  try{
   let d;try{d=JSON.parse(await f.text())}catch(x){throw new Error('음성 녹음 파일 또는 다담노트 스크립트 파일(.json)만 불러올 수 있습니다.')}
   if(!d||!Array.isArray(d.segments)||!Array.isArray(d.speakers))throw new Error('음성 녹음 파일 또는 다담노트 스크립트 파일(.json)만 불러올 수 있습니다.');

@@ -253,7 +253,7 @@ async function projectPcm(p){
  let pcm;
  try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());const mix=new Float32Array(buf.length);
   for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}pcm=toInt16(mix)}
- catch(e){if(!nativeAsr?.ready)throw new Error('이 형식의 음성을 열 수 없습니다.');const r=await fetch('asr/decode',{method:'POST',body:blob});if(!r.ok)throw new Error('음성 형식 변환 실패');pcm=new Int16Array(await r.arrayBuffer())}
+ catch(e){pcm=await decodeFallback(blob)}
  X.pcmFor=p.id;X.pcm=pcm;return pcm;
 }
 const info=t=>status('rvInfo',t);
@@ -796,7 +796,7 @@ $('importBtn').onclick=async()=>{
  if(!window.showOpenFilePicker)return $('file').click();
  let h;try{const dir=await store('settings','get','audioDir').catch(()=>null);
   [h]=await showOpenFilePicker({id:'dadam-audio',...(dir?{startIn:dir}:{}),types:[
-   {description:'음성·영상·스크립트 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.aac','.flac','.ogg','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp'],'application/json':['.json'],'text/plain':['.txt']}},
+   {description:'음성·영상·스크립트 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.opus','.aac','.flac','.ogg','.oga','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp','.wmv','.avi'],'application/json':['.json'],'text/plain':['.txt']}},
    {description:'스크립트 파일 (json·txt)',accept:{'application/json':['.json'],'text/plain':['.txt']}}]})}catch(e){return}
  const f=await h.getFile();
  if(isScriptFile(f))return importScript(f);
@@ -1448,7 +1448,7 @@ for(const sec of document.querySelectorAll('section.media')){
  }else if(window.showOpenFilePicker){
   $('importBtn').onclick=async()=>{
    if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
-   let hs;try{const dir=await store('settings','get','audioDir').catch(()=>null);hs=await showOpenFilePicker({id:'dadam-audio',multiple:true,...(dir?{startIn:dir}:{}),types:[{description:'음성·영상·스크립트 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.aac','.flac','.ogg','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp'],'application/json':['.json'],'text/plain':['.txt']}}]})}catch(e){return}
+   let hs;try{const dir=await store('settings','get','audioDir').catch(()=>null);hs=await showOpenFilePicker({id:'dadam-audio',multiple:true,...(dir?{startIn:dir}:{}),types:[{description:'음성·영상·스크립트 파일',accept:{'audio/*':['.mp3','.m4a','.wav','.wma','.opus','.aac','.flac','.ogg','.oga','.amr','.webm'],'video/*':['.mp4','.mov','.mkv','.3gp','.wmv','.avi'],'application/json':['.json'],'text/plain':['.txt']}}]})}catch(e){return}
    const items=[];for(const h of hs){const f=await h.getFile();items.push({file:f,name:f.name,handle:h})}
    window.dadamQueue(items)};
  }
@@ -1801,7 +1801,7 @@ async function docText(f){
  const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar)return;
  const b=make('button','👥 화자 나누기/통합','compact outline');b.type='button';b.title='나누기: 여러 사람이 한 사람으로 묶였을 때 원음에서 목소리를 다시 비교해 화자를 새로 붙입니다 · 통합: 한 사람이 여러 화자로 나뉘었을 때 하나로 합칩니다 (이 PC 안에서 처리)';bar.append(b);
  async function pcmOf(blob){try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());const mix=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}return toInt16(mix)}
-  catch(e){if(!nativeAsr?.ready)throw new Error('이 형식은 여기서 열 수 없습니다');const r=await fetch('asr/decode',{method:'POST',body:blob});if(!r.ok)throw new Error('음성 형식을 읽지 못했습니다');return new Int16Array(await r.arrayBuffer())}}
+  catch(e){return decodeFallback(blob)}}
  // 발언마다 겹치는 시간이 가장 긴 화자를 붙인다 (끝 시각이 없는 발언은 다음 발언 시작 또는 글자 수로 어림)
  function assign(p,diar){const S=p.segments,out=[];const map={},names=[];
   const nameFor=(k,text)=>{if(map[k])return map[k];const base=isQuestion(text)?'질의자':'답변자';let i=1;while(names.includes(base+i))i++;names.push(base+i);return map[k]=base+i};
@@ -1912,4 +1912,15 @@ setTimeout(()=>{const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar
    const w=tip.offsetWidth,h=tip.offsetHeight;let x=r.left+r.width/2-w/2,y=r.bottom+6;if(y+h>innerHeight-4)y=r.top-h-6;x=Math.max(6,Math.min(x,innerWidth-w-6));tip.style.left=x+'px';tip.style.top=y+'px'},350)},true);
  document.addEventListener('mouseout',e=>{if(cur&&(!e.relatedTarget||!cur.contains(e.relatedTarget)))hide()},true);
  addEventListener('scroll',hide,true);addEventListener('mousedown',hide,true);
+})();
+
+/* ---------- 54. v0.4.6: wma 등 브라우저가 재생 못 하는 원본 — 이 PC 안에서 wav로 바꿔 재생 ---------- */
+(()=>{const done=new Map();
+ const fix=async el=>{const p=current;if(!p||!el.error)return;let blob=p.blob;if((!blob||!blob.size)&&p.linked&&typeof linkedBlob==='function')blob=await linkedBlob(p);if(!blob||!blob.size)return;
+  if(done.has(p.id)){const u=done.get(p.id);if(u&&el.src!==u)el.src=u;return}done.set(p.id,'');
+  try{status('recordStatus','이 형식은 브라우저가 바로 재생하지 못해 이 PC 안에서 변환 중…');if(!blob.name&&p.name)try{blob=new File([blob],p.name)}catch{}
+   const pcm=await decodeFallback(blob,m=>status('recordStatus',m));const u=URL.createObjectURL(wavBlob([pcm],16000));done.set(p.id,u);
+   if(current===p)for(const id of ['audio','reviewAudio'])$(id).src=u;if(!p.duration)p.duration=pcm.length/16000;status('recordStatus','재생할 수 있게 변환했습니다 (원본 파일은 그대로).')}
+  catch(e){done.delete(p.id);status('recordStatus','재생 변환 실패: '+e.message)}};
+ for(const id of ['audio','reviewAudio'])$(id)?.addEventListener('error',e=>fix(e.target));
 })();
