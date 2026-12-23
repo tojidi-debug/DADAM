@@ -1604,6 +1604,11 @@ async function docText(f){
    const ok=make('button','저장','primary compact'),no=make('button','닫기','compact outline'),row=make('div',undefined,'askrow');row.append(no,ok);
    d.append(make('p','항목을 한 줄에 하나씩 적으세요.'),ta,row);document.body.append(d);d.showModal();no.onclick=()=>{d.close();d.remove()};ok.onclick=()=>{lsSet('dadamTplCustom',ta.value);d.close();d.remove()}};
   sumBtn.before(sel,ed);
+  // 드롭다운 대신 한 줄 선택(칩) — 값은 숨긴 sel에 그대로 둔다
+  sel.hidden=true;const chips=make('div',undefined,'tplchips');chips.setAttribute('role','radiogroup');chips.title='AI 요약 형식';
+  const paintC=()=>chips.querySelectorAll('button').forEach(x=>{const on=x.dataset.k===sel.value;x.classList.toggle('on',on);x.setAttribute('aria-checked',String(on))});
+  for(const [k,v] of Object.entries(TPL)){const c=make('button',v.name,'tplchip');c.type='button';c.dataset.k=k;c.setAttribute('role','radio');c.onclick=()=>{sel.value=k;sel.dispatchEvent(new Event('change'));paintC()};chips.append(c)}
+  sel.after(chips);paintC();
   sumBtn.onclick=()=>tplSummary(sel.value);
  }
  function localTpl(p,k){ // Gemini 없이: 스크립트 원문 문장을 항목별로 골라 붙인다 (요약문을 지어내지 않음)
