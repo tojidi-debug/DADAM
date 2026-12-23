@@ -750,3 +750,4 @@ body.barmode #miniBar[hidden]{display:flex!important}
 #admin .adminMem .mempane textarea{flex:2;min-height:70px;resize:none}
 #admin .adminMem .mempane textarea+label+textarea{flex:1}
 #admin .adminMem>.askrow{margin-top:8px}}
+.recrow .actions button.scriptonly{padding:4px 10px;border-color:#c9b8ad;color:#6b4a3a}

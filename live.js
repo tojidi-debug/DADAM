@@ -280,7 +280,8 @@ const FF_CDN='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/';let f
 async function ffLoad(note){if(ffCore)return ffCore;note&&note('형식 변환 도구 준비 중… (처음 한 번 약 30MB 내려받음, 파일은 이 PC 안에서만 변환)');
  if(!window.createFFmpegCore)await new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=FF_CDN+'ffmpeg-core.js';sc.onload=ok;sc.onerror=()=>no(new Error('형식 변환 도구를 불러오지 못했습니다 (인터넷 연결 확인)'));document.head.append(sc)});
  ffCore=await window.createFFmpegCore({mainScriptUrlOrBlob:FF_CDN+'ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL:FF_CDN+'ffmpeg-core.wasm'}))});return ffCore}
-async function decodeFallback(blob,note){
+async function decodeFallback(blob,note,path){
+ if(nativeAsr?.ready&&path){note&&note('음성 파일 형식 변환 중… (원본 위치에서 읽음)');const r=await fetch('asr/decodepath',{method:'POST',body:path});if(r.ok){const pcm=new Int16Array(await r.arrayBuffer());if(pcm.length)return pcm}}
  if(nativeAsr?.ready){note&&note('음성 파일 형식 변환 중…');const r=await fetch('asr/decode',{method:'POST',body:blob});if(!r.ok)throw new Error('음성 파일 형식을 읽지 못했습니다.');const pcm=new Int16Array(await r.arrayBuffer());if(!pcm.length)throw new Error('음성을 찾지 못했습니다.');return pcm}
  const c=await ffLoad(note);note&&note('음성 파일 형식 변환 중… (이 PC 안에서)');
  const ext=((blob.name||'').match(/\.(\w{1,5})$/)||[,'bin'])[1].toLowerCase(),inn='in.'+ext;
@@ -289,12 +290,27 @@ async function decodeFallback(blob,note){
  catch(e){throw new Error('이 파일의 음성을 읽지 못했습니다'+(e.message?' ('+e.message+')':''))}
  finally{for(const f of [inn,'out.pcm'])try{c.FS.unlink(f)}catch{}if(c.reset)try{c.reset()}catch{}}}
 window.dadamDecodeFallback=decodeFallback;
+/* 원본 파일을 다시 읽을 수 있는지 확인하고, 못 읽으면(파일 수정·이동, OneDrive 내려받는 중, 권한 만료 → NotReadableError) 원래 위치에서 다시 연다 */
+async function freshBlob(p){
+ const ok=async x=>{try{if(!x||!x.size)return false;await x.slice(0,64).arrayBuffer();await x.slice(Math.max(0,x.size-64)).arrayBuffer();return true}catch(e){return false}};
+ if(await ok(p.blob))return p.blob;
+ if(typeof linkedBlob==='function'&&(p.fileHandle||p.localPath)){const n=await linkedBlob(p).catch(()=>null);if(await ok(n)){p.blob=n.name?n:new File([n],p.name||'audio');return p.blob}}
+ const s=await store('audio','get',p.id).catch(()=>null);if(await ok(s)){p.blob=s;return s}
+ throw new Error('원본 파일을 읽을 수 없습니다. 파일이 이동·수정됐거나 OneDrive 등에서 아직 내려받는 중일 수 있습니다. 파일을 내 PC에 완전히 내려받은 뒤 「+ 파일」로 다시 불러와 주세요.')}
+window.dadamFreshBlob=freshBlob;
+/* 음성 → 16kHz 모노 PCM. 큰 파일·영상·wma는 PC판이면 음성 엔진이 조금씩 읽어 변환(브라우저가 통째로 풀다가 멈추거나 창이 닫히는 것 방지) */
+async function decodePCM(blob,note,path){
+ const nm=(blob.name||'').toLowerCase(),big=blob.size>60*1024*1024,video=/\.(mp4|mov|mkv|avi|wmv|3gp|webm)$/.test(nm),odd=/\.(wma|amr)$/.test(nm);
+ if(nativeAsr?.ready&&(big||video||odd||path))return decodeFallback(blob,note,path);
+ if(!nativeAsr?.ready&&blob.size>700*1024*1024)throw new Error('파일이 너무 큽니다(700MB 초과). 웹판에서는 브라우저 메모리가 부족해 멈출 수 있어 PC판을 쓰거나 음성만 mp3·m4a로 줄여 넣어 주세요.');
+ try{note&&note(big?'큰 파일이라 해석에 시간이 걸립니다…':'음성 파일 해석 중…');const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());
+  const mix=new Float32Array(buf.length);for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}return toInt16(mix)}
+ catch(e){if(e&&e.name==='NotReadableError')throw e;return decodeFallback(blob,note,path)}}
+window.dadamDecodePCM=decodePCM;
 async function transcribeAll(p,provider,statusId){
  status(statusId,'음성 파일 해석 중…');
- let pcm;
- try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await p.blob.arrayBuffer());
-  pcm=new Int16Array(buf.length);const mix=new Float32Array(buf.length);for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}pcm.set(toInt16(mix))}
- catch(e){pcm=await decodeFallback(p.blob,m=>status(statusId,m))} // wma 등
+ const src=nativeAsr?.ready&&p.localPath?(p.blob||new Blob([])):await freshBlob(p); // PC판 내 PC 파일은 원본 위치에서 바로 읽음
+ const pcm=await decodePCM(src,m=>status(statusId,m),nativeAsr?.ready?p.localPath:'');
  if(provider==='gemini'&&pcm.length/RATE>600&&nativeAsr?.ready){provider='local';status(statusId,'10분 넘는 음성은 API 키를 쓰지 않고 로컬 AI로 받아씁니다.')} // 길이를 안 뒤 한 번 더 확인
  const t={speakers:[],segments:[],pauses:p.pauses||[],blob:p.blob,title:p.title,id:p.id};let fails=0;$('live').textContent='';liveRendered=0;
  if(provider==='local'){ // 로컬: 말이 끊기는 곳에서 미리 나눠 3조각씩 동시에 처리하고, 앞 조각부터 순서대로 화면에 쌓는다

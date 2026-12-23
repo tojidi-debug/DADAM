@@ -248,12 +248,8 @@ function mergeSpeakers(){
 /* ---------- 6. 음성 → 16kHz PCM (정밀 재변환·누락 검사용) ---------- */
 async function projectPcm(p){
  if(X.pcmFor===p.id&&X.pcm)return X.pcm;
- let blob=p.blob;if((!blob||!blob.size)&&p.linked)blob=await linkedBlob(p);
- if(!blob||!blob.size)throw new Error('음성 원본이 없습니다.');
- let pcm;
- try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());const mix=new Float32Array(buf.length);
-  for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}pcm=toInt16(mix)}
- catch(e){pcm=await decodeFallback(blob)}
+ const lp=nativeAsr?.ready?p.localPath:'',blob=lp?(p.blob||new Blob([])):await freshBlob(p);
+ const pcm=await decodePCM(blob,null,lp);
  X.pcmFor=p.id;X.pcm=pcm;return pcm;
 }
 const info=t=>status('rvInfo',t);
@@ -1800,8 +1796,7 @@ async function docText(f){
 (()=>{
  const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar)return;
  const b=make('button','👥 화자 나누기/통합','compact outline');b.type='button';b.title='나누기: 여러 사람이 한 사람으로 묶였을 때 원음에서 목소리를 다시 비교해 화자를 새로 붙입니다 · 통합: 한 사람이 여러 화자로 나뉘었을 때 하나로 합칩니다 (이 PC 안에서 처리)';bar.append(b);
- async function pcmOf(blob){try{const buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await blob.arrayBuffer());const mix=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<mix.length;i++)mix[i]+=d[i]/buf.numberOfChannels}return toInt16(mix)}
-  catch(e){return decodeFallback(blob)}}
+ async function pcmOf(blob){const lp=nativeAsr?.ready&&current?.localPath||'';if(!lp&&current&&(!blob||blob===current.blob))blob=await freshBlob(current);return decodePCM(blob||new Blob([]),null,lp)}
  // 발언마다 겹치는 시간이 가장 긴 화자를 붙인다 (끝 시각이 없는 발언은 다음 발언 시작 또는 글자 수로 어림)
  function assign(p,diar){const S=p.segments,out=[];const map={},names=[];
   const nameFor=(k,text)=>{if(map[k])return map[k];const base=isQuestion(text)?'질의자':'답변자';let i=1;while(names.includes(base+i))i++;names.push(base+i);return map[k]=base+i};
@@ -1923,4 +1918,18 @@ setTimeout(()=>{const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar
    if(current===p)for(const id of ['audio','reviewAudio'])$(id).src=u;if(!p.duration)p.duration=pcm.length/16000;status('recordStatus','재생할 수 있게 변환했습니다 (원본 파일은 그대로).')}
   catch(e){done.delete(p.id);status('recordStatus','재생 변환 실패: '+e.message)}};
  for(const id of ['audio','reviewAudio'])$(id)?.addEventListener('error',e=>fix(e.target));
+})();
+
+/* ---------- 55. v0.4.6: REC 옆 「스크립트만 생성」 — 녹음 없이 음성·영상 파일로 스크립트만 만든다 ---------- */
+(()=>{const st=$('start');if(!st||$('scriptOnly'))return;
+ const b=document.createElement('button');b.type='button';b.id='scriptOnly';b.className='outline two scriptonly';
+ b.append(make('span','스크립트만'),make('small','생성'));
+ b.title='녹음하지 않고, 불러온 음성·영상 파일(mp4·m4a·mp3·wav·wma·opus 등)로 스크립트만 만듭니다. 파일을 불러온 상태면 그 파일로 바로 시작합니다.';
+ st.after(b);
+ b.onclick=async()=>{
+  if(audioBusy||saving||(rec&&rec.state!=='inactive'))return;
+  const p=current,has=p&&!p.segments?.length&&((p.blob&&p.blob.size)||p.linked||p.localPath);
+  if(has){status('recordStatus','불러온 파일로 스크립트를 만듭니다: '+(p.name||p.title));return runAI('transcribe',$('convert'),'jobStatus')}
+  $('importBtn').click()}; // 파일 선택 → 불러오면 바로 스크립트 생성
+ const sync=()=>{b.disabled=!!(rec&&rec.state!=='inactive')||audioBusy||saving};setInterval(sync,700);
 })();
