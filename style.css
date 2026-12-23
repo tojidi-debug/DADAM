@@ -770,3 +770,16 @@ body.barmode #miniBar[hidden]{display:flex!important}
 #tv .chlist h3 .tvCountry{font-size:11.5px;padding:1px 4px;margin-left:6px;font-weight:500}
 #tv .viewerbox video{display:block}
 #nav-tv.active .ni{color:#6d4fc2}
+/* TV 채널: 테두리 없는 목록형, 한 줄 2개, 스크롤 최소화 */
+#tv .chcol.tvgrid{max-height:none;overflow:visible}
+#tv .chlist{overflow:visible}
+#tv .tvgroup{font-size:11px;margin:6px 0 1px;color:#8a7262;border-bottom:1px solid #f0e6de;padding-bottom:1px}
+#tv .tvchips{gap:0 6px}
+#tv .ch.tvch{border:0!important;background:transparent;box-shadow:none;border-radius:5px;padding:2px 5px;font-size:12px;font-weight:500;color:#3d2f27;min-height:0;line-height:1.5}
+#tv .ch.tvch:hover{background:#f6efe9}
+#tv .ch.tvch.on{background:#fbe1cf;color:#a2421f;font-weight:700}
+#tv .ch.tvch::before{content:'';display:inline-block;width:4px;height:4px;border-radius:50%;background:#d9c3b3;margin:0 5px 2px 0;vertical-align:middle}
+#tv .ch.tvch.on::before{background:#e0662c}
+#tv .ch.tvch.part{color:#8f8077}
+#tv .tvnote{font-size:11.5px;color:#888;margin:6px 2px}
+#tv .chcol.tvgrid.long{max-height:500px;overflow:auto}

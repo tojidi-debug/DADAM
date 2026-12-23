@@ -1020,11 +1020,35 @@ async function playTV(st,btn){
   if(st[3]&&isApp)return frame(st[3],'바로 재생이 안 되어 방송사 화면으로 열었습니다 ('+e.message+'). '+tabNote);
   box.append(make('p','이 채널을 바로 재생하지 못했습니다 ('+e.message+'). 해외 접속 차단·방송 시간 외·방송사 정책 때문일 수 있습니다. 「↗ 채널로 이동」을 눌러 보세요.','viewerempty'));mstatus(sec,'재생 실패: '+e.message)}
 }
-function renderTV(cc='kr'){const col=$('tv').querySelector('.chcol');col.textContent='';col.classList.add('tvgrid');let g='',wrap=null;
+function renderTV(cc='kr'){const col=$('tv').querySelector('.chcol');col.textContent='';col.classList.add('tvgrid');col.classList.toggle('long',(TVCH[cc]||[]).length>34);let g='',wrap=null;
  for(const st of TVCH[cc]||[]){if(st[0]!==g){g=st[0];col.append(make('div',g,'tvgroup'));wrap=make('div',undefined,'tvchips');col.append(wrap)}
-  const b=make('button',st[1],'ch tvch');b.type='button';b.title=st[1]+(st[2].startsWith(YT)?' · 유튜브 라이브':st[2].startsWith('page:')?' · 방송사 온에어 화면':' · 바로 재생');b.onclick=()=>playTV(st,b);wrap.append(b)}}
-window.dadamTV={TVCH,renderTV,playTV,stopTV};
+  const b=make('button',st[1],'ch tvch'+(st[4]?' part':''));b.type='button';b.title=st[1]+(st[2].startsWith(YT)?' · 유튜브 라이브':st[2].startsWith('page:')?' · 방송사 온에어 화면':' · 바로 재생')+(st[4]?' · 24시간 방송 아님':'');b.onclick=()=>playTV(st,b);wrap.append(b)}}
+// 다른 나라: iptv-org 공개 목록(국가별 m3u)에서 뉴스·종합·오락 위주로 고른다 (쇼핑·종교·성인 제외, 웹판은 https 주소만)
+const TV_COUNTRIES=[['kr','🇰🇷 대한민국'],['us','🇺🇸 미국','en'],['gb','🇬🇧 영국','en'],['jp','🇯🇵 일본','ja'],['cn','🇨🇳 중국','zh'],['tw','🇹🇼 대만','zh'],['hk','🇭🇰 홍콩','zh'],['sg','🇸🇬 싱가포르','en'],['ca','🇨🇦 캐나다','en'],['au','🇦🇺 호주','en'],['in','🇮🇳 인도','en'],['fr','🇫🇷 프랑스'],['de','🇩🇪 독일'],['es','🇪🇸 스페인'],['it','🇮🇹 이탈리아'],['vn','🇻🇳 베트남'],['th','🇹🇭 태국'],['ph','🇵🇭 필리핀','en']];
+const TV_GROUP={News:'뉴스',General:'종합',Business:'경제',Entertainment:'오락',Movies:'영화',Series:'드라마',Documentary:'다큐',Education:'교육',Culture:'문화',Sports:'스포츠',Music:'음악',Kids:'어린이',Lifestyle:'생활',Science:'과학',Weather:'날씨',Travel:'여행'};
+const TV_SKIP=/Shop|Religious|XXX|Adult|Undefined|Legislative|Auto|Outdoor|Cooking|Animation|Classic|Comedy|Family|Relax|Public/;
+async function loadCountry(cc){
+ if(TVCH[cc])return TVCH[cc];
+ const r=await fetch('https://iptv-org.github.io/iptv/countries/'+cc+'.m3u');if(!r.ok)throw new Error('목록 응답 '+r.status);
+ const L=(await r.text()).split(/\r?\n/),seen=new Set(),out=[];
+ for(let i=0;i<L.length;i++){if(!L[i].startsWith('#EXTINF'))continue;const url=(L[i+1]||'').trim();if(!/^https?:\/\//.test(url))continue;
+  if(!isApp&&!/^https:/.test(url))continue; // 웹판은 보안 주소만 재생 가능
+  const g=(L[i].match(/group-title="([^"]*)"/)||[,''])[1],cats=g.split(';').filter(Boolean);
+  if(!cats.length||cats.some(c=>TV_SKIP.test(c)))continue;const c0=cats.find(c=>TV_GROUP[c]);if(!c0)continue;
+  let nm=L[i].slice(L[i].lastIndexOf(',')+1).replace(/\s*\[[^\]]*\]/g,'').replace(/\s*\(\d{3,4}p\)/g,'').trim();
+  if(!nm||seen.has(nm.toLowerCase()))continue;seen.add(nm.toLowerCase());out.push([TV_GROUP[c0],nm,'url:'+url,'',/Not 24\/7/.test(L[i])])}
+ const order=Object.values(TV_GROUP);out.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));
+ return TVCH[cc]=out.slice(0,60)}
+window.dadamTV={TVCH,renderTV,playTV,stopTV,loadCountry};
 renderTV('kr');
+(()=>{const sel=$('tv').querySelector('.tvCountry');if(!sel)return;sel.textContent='';
+ for(const [v,t] of TV_COUNTRIES){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o)}
+ sel.onchange=async()=>{const cc=sel.value,sec=$('tv'),col=sec.querySelector('.chcol'),c=TV_COUNTRIES.find(x=>x[0]===cc);
+  if(cc!=='kr'){col.textContent='';col.append(make('p','채널 목록을 불러오는 중…','tvnote'))}
+  try{await loadCountry(cc);renderTV(cc);if(!TVCH[cc].length)col.append(make('p','이 나라는 지금 재생할 수 있는 공개 채널이 없습니다.','tvnote'))
+   const lang=sec.querySelector('.optLang');if(lang)lang.value=c&&c[2]&&[...lang.options].some(o=>o.value===c[2])?c[2]:'ko';
+   mstatus(sec,cc==='kr'?'채널을 고르세요.':c[1]+' 채널 '+TVCH[cc].length+'개 (iptv-org 공개 목록) · 음성 언어를 '+(c[2]?'맞춰 두었습니다. 「AI 모델 사용」을 켜면 한국어 번역 자막도 나옵니다.':'한국어로 두었습니다. 받아쓰기는 그 나라 말로 됩니다.'))}
+  catch(e){col.textContent='';col.append(make('p','채널 목록을 불러오지 못했습니다 ('+e.message+').','tvnote'))}}})();
 // 화면 만들기
 (()=>{
  const col=$('radio').querySelector('.chcol');col.classList.add('compact');let g='', wrap=null;
