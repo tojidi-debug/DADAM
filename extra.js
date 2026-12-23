@@ -1578,7 +1578,7 @@ async function docText(f){
  window.dadamMeetTerms=()=>[...ctxTerms(current?.context!==undefined?current.context:ctx),...(_mt?_mt():[])];
  const _np=newProject;newProject=(...a)=>{const p=_np(...a);if(ctx)p.context=ctx;return p};
  const line=document.querySelector('.mtline');
- if(line){const ci=document.createElement('input');ci.className='mtctx';ci.placeholder='참석자·회사·주제 (쉼표로)';ci.value=ctx;ci.title='예: 김OO 이사, 티에스모스트, 매출인식 대면조사 → 이름·회사·주제를 이 PC 받아쓰기 힌트로만 씁니다 (AI 모델(외부)로 보내지 않음)';
+ if(line){const ci=document.createElement('input');ci.className='mtctx';ci.placeholder='참석자·회사·주제';ci.value=ctx;ci.title='예: 김OO 이사, 티에스모스트, 매출인식 대면조사 → 이름·회사·주제를 이 PC 받아쓰기 힌트로만 씁니다 (AI 모델(외부)로 보내지 않음)';
   ci.onchange=()=>{ctx=ci.value.trim();lsSet('dadamMeetCtx',ctx);if(current&&!current.segments?.length){current.context=ctx;save().catch(()=>{})}};line.prepend(ci)}
 
  /* ② 요약 템플릿 */
@@ -1933,3 +1933,7 @@ setTimeout(()=>{const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar
   $('importBtn').click()}; // 파일 선택 → 불러오면 바로 스크립트 생성
  const sync=()=>{b.disabled=!!(rec&&rec.state!=='inactive')||audioBusy||saving};setInterval(sync,700);
 })();
+
+/* ---------- 56. v0.4.6: 참고자료 칸과 「+ 파일」을 한 묶음으로 (좁으면 둘이 함께 다음 줄로) ---------- */
+setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtline');if(!ib||!mt||ib.parentElement.classList.contains('rgrp'))return;
+ const g=document.createElement('div');g.className='rgrp';mt.before(g);g.append(mt,ib)},80);

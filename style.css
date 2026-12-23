@@ -751,3 +751,12 @@ body.barmode #miniBar[hidden]{display:flex!important}
 #admin .adminMem .mempane textarea+label+textarea{flex:1}
 #admin .adminMem>.askrow{margin-top:8px}}
 .recrow .actions button.scriptonly{padding:4px 10px;border-color:#c9b8ad;color:#6b4a3a}
+/* v0.4.6: 녹음 줄이 카드 밖으로 튀어나가지 않게 — 조금 좁히고, 그래도 모자라면 참고자료·파일을 다음 줄로 */
+.recrow{flex-wrap:wrap!important;row-gap:6px}
+.recrow .mtline .mtctx{width:150px}
+.recrow .actions{gap:5px}
+.recrow #clock{min-width:0}
+.recrow .rgrp{display:flex;align-items:stretch;gap:6px;margin-left:auto;flex:none}
+.recrow .rgrp .mtline{margin:0!important}.recrow .rgrp #importBtn{margin-left:0!important}
+.recrow{column-gap:8px!important}.recrow .rgrp .mtline .mtctx{width:136px}
+.recbar .actions button.two,.recrow .actions button.scriptonly{padding:4px 8px}
