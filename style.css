@@ -723,6 +723,6 @@ body.barmode #miniBar[hidden]{display:flex!important}
 .tplchip:last-child{border-right:0}.tplchip.on{background:#ac4c37;color:#fff;font-weight:600}
 .rvbar .compact,.rvbar button{padding:3px 5px}
 /* v0.4.6f: 마우스를 올렸을 때 설명 (심플) */
-.dtip{position:fixed;z-index:9999;max-width:280px;padding:5px 9px;border-radius:7px;background:rgba(38,34,32,.92);color:#fff;font-size:11.5px;line-height:1.45;white-space:pre-line;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.18);opacity:0;transform:translateY(2px);transition:opacity .12s,transform .12s}
+.dtip{position:fixed;z-index:9999;max-width:280px;padding:5px 9px;border-radius:7px;background:#e8f4fd;color:#1f3b57;border:1px solid #bcdcf5;font-size:11.5px;line-height:1.45;white-space:pre-line;pointer-events:none;box-shadow:0 3px 10px rgba(30,80,130,.12);opacity:0;transform:translateY(2px);transition:opacity .12s,transform .12s}
 .dtip.on{opacity:1;transform:none}
 .rvbar .casein{width:96px}
