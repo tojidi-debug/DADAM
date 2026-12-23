@@ -23,6 +23,30 @@ const spRole=(p,seg)=>p.speakers.find(s=>s.id===seg.speaker)?.role||'other';
 const aiOn=()=>lsGet('dadamAiUse','0')==='1';
 // 외부 AI를 써도 되는가: 키가 있고 「AI 모델 사용」이 켜져 있을 때만. 아니면 각 기능은 내 PC 방식으로 대신한다 (v0.4.6 검토 반영)
 window.dadamAIok=()=>!!$('geminiKey')?.value.trim()&&aiOn();
+// v0.4.6: AI 버튼을 눌렀을 때 Google AI(Gemini)를 쓸지 정한다.
+//  키가 있고 유효하면 → Google AI / 키가 없거나 유효하지 않으면 → 「API KEY 정보를 입력하겠습니까?」
+//  예(YES) → 관리 화면의 API 키 입력으로 이동(이번 작업은 멈춤, 키 입력 후 다시 누르기) · 아니오(NO) → 이 PC의 로컬 AI 방식으로 바로 처리
+//  반환: true=Google AI, false=로컬, null=중단(키 입력하러 감)
+const keyCheck=new Map();
+async function keyState(k){const c=keyCheck.get(k);if(c&&Date.now()-c.t<600000)return c.v;let v='ok';
+ try{const r=await fetch(base+'models?pageSize=1',{headers:{'x-goog-api-key':k}});if([400,401,403].includes(r.status))v='bad'}catch(e){v='offline'}
+ keyCheck.set(k,{v,t:Date.now()});return v}
+window.dadamUseAI=async(what='이 작업')=>{
+ const k=$('geminiKey')?.value.trim();
+ const askKey=async msg=>{if(window.__aiNo)return false;
+  if(await ask(msg+'\n\n· 예(YES): 관리 화면에서 API 키를 입력합니다 (입력 후 다시 누르세요)\n· 아니오(NO): 이 PC의 로컬 AI 방식으로 바로 처리합니다','예(YES)','아니오(NO)')){show('admin');openGeminiDialog();setTimeout(()=>$('geminiKey')?.focus(),60);return null}
+  window.__aiNo=true;return false};
+ if(!k)return askKey('Google AI(Gemini) API 키가 등록되어 있지 않습니다. API KEY 정보를 입력하겠습니까?');
+ const v=await keyState(k);
+ if(v==='bad')return askKey('등록된 Google AI API 키가 유효하지 않습니다. API KEY 정보를 다시 입력하겠습니까?');
+ if(v==='offline'){notice('Google AI에 연결할 수 없어 이 PC의 로컬 AI 방식으로 처리합니다.');return false}
+ if(!aiOn()){if(window.__aiNo)return false;
+  if(await ask('「AI 모델 사용(외부 전송 허용)」이 꺼져 있습니다. 이번 '+what+'만 Google AI로 처리할까요?\n· 아니오(NO): 이 PC의 로컬 AI 방식으로 처리합니다','예(YES)','아니오(NO)')){window.__aiOnce=Date.now();return true}
+  window.__aiNo=true;return false}
+ return true};
+// 키를 바꾸거나 「AI 모델 사용」을 바꾸면 「아니오」 기억을 지운다
+document.addEventListener('input',e=>{if(e.target?.id==='geminiKey'){window.__aiNo=false;keyCheck.clear()}},true);
+document.addEventListener('change',e=>{if(e.target?.classList?.contains('optAI'))window.__aiNo=false},true);
 function aiBox(){
  const l=make('label',undefined,'opt aiopt');l.title='체크하면 Gemini 등 외부 AI로 보낼 수 있습니다. 끄면 이 회의는 내 PC 안에서만 처리합니다.';
  const c=document.createElement('input');c.type='checkbox';c.className='optAI';c.checked=aiOn();
@@ -56,7 +80,7 @@ const _geminiReady=geminiReady;
 geminiReady=async(...a)=>{
  if(!startingRec){
   const p=liveTarget();
-  if(!aiOn())throw new Error('「AI 모델 사용」이 꺼져 있어 외부 AI(Gemini)로 보내지 않았습니다. 보내려면 「AI 모델 사용」을 켜세요.'); // 전역 스위치가 꺼져 있으면 어떤 경로든 막는다
+  if(!aiOn()&&!(window.__aiOnce&&Date.now()-window.__aiOnce<600000))throw new Error('「AI 모델 사용」이 꺼져 있어 외부 AI(Gemini)로 보내지 않았습니다. 보내려면 「AI 모델 사용」을 켜세요.'); // 전역 스위치가 꺼져 있으면 어떤 경로든 막는다
   if(p&&p.aiAllowed===false){if(!await ask('이 회의는 「AI 모델 사용」을 끄고 녹음했습니다. 외부 AI(Gemini)로 보내도 될까요?','보내기','취소'))throw new Error('전송 취소');p.aiAllowed=true;save(p).catch(()=>{})}
  }
  return _geminiReady(...a);
@@ -690,7 +714,7 @@ $('fixTypos').onclick=async()=>{
  const p=liveTarget(),b=$('fixTypos');
  if(!p?.segments?.length)return status('fixStatus','고칠 스크립트가 없습니다.');
  if(rec&&rec.state!=='inactive')return status('fixStatus','녹음을 마친 뒤 실행하세요. (녹음 중에는 스크립트가 계속 바뀝니다)');
- if(!window.dadamAIok()){const n=await window.dadamLocalFix(p,true);status('fixStatus','AI 활용(내 PC): 용어사전·바꾸기 내역으로 '+n+'개 발언 수정 · 핵심 문장 정리는 「스크립트 검토」 핵심사항 칸에 넣었습니다. (Gemini 키 연결 + 「AI 모델 사용」을 켜면 문맥으로 오타까지 고칩니다)');return}
+ {const u=await window.dadamUseAI('AI 활용');if(u===null)return status('fixStatus','API 키를 입력한 뒤 「AI 활용」을 다시 누르세요.');if(!u){const n=await window.dadamLocalFix(p,true);status('fixStatus','AI 활용(내 PC): 용어사전·바꾸기 내역으로 '+n+'개 발언 수정 · 핵심 문장 정리는 「스크립트 검토」 핵심사항 칸에 넣었습니다. (Gemini 키 연결 + 「AI 모델 사용」을 켜면 문맥으로 오타까지 고칩니다)');return}}
  try{
   await geminiReady('스크립트 글자(음성 아님)를 Google Gemini로 보내 오타를 고치고 핵심을 정리합니다. 기밀 자료라면 보내기 전에 확인하세요. 계속할까요?','보내기','취소');
   b.disabled=true;
@@ -1000,7 +1024,7 @@ async function contextFix(){
  const flagged=p.segments.filter(s=>checkReasons(s).length&&!s.ctxFixed&&!/^\[/.test(s.text));
  const list=flagged.length?flagged:p.segments.filter(s=>!s.ctxFixed&&s.text.trim()&&!/^\[/.test(s.text));
  if(!list.length)return info('교정할 발언이 없습니다. (이미 모두 맥락 교정됨)');
- if(!window.dadamAIok()){const n=await window.dadamLocalFix(p,false);return info('맥락 교정(내 PC): 용어사전·바꾸기 내역·참고자료 용어로 '+n+'개 발언 수정 · Gemini 키를 연결하면 문맥으로 더 고칩니다.')}
+ {const u=await window.dadamUseAI('맥락 교정');if(u===null)return info('API 키를 입력한 뒤 「맥락 교정」을 다시 누르세요.');if(!u){const n=await window.dadamLocalFix(p,false);return info('맥락 교정(내 PC): 용어사전·바꾸기 내역·참고자료 용어로 '+n+'개 발언 수정 · Gemini 키를 연결하면 문맥으로 더 고칩니다.')}}
  try{await geminiReady('발언 '+list.length+'개'+(flagged.length?'([확인 필요])':'')+'의 글자를 앞뒤 문맥과 함께 Google Gemini로 보내, 잘못 알아들은 말을 회계·감사·경영 맥락에 맞는 용어로 고칩니다. (음성은 보내지 않습니다) 계속할까요?','보내기','취소')}catch(e){return info(e.message)}
  const idx=new Map(p.segments.map((s,i)=>[s.id,i])),batches=[];for(let i=0;i<list.length;i+=15)batches.push(list.slice(i,i+15));
  const changes=[];let done=0,fail=0,next=0;const t0=Date.now();
@@ -1545,7 +1569,7 @@ async function docText(f){
  const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const nm=(p,s)=>p.speakers.find(x=>x.id===s.speaker)?.name||'미지정';
  const segsOf=p=>(p?.segments||[]).filter(s=>s.text?.trim()&&!/^\[/.test(s.text));
- const hasKey=()=>window.dadamAIok();
+ const hasKey=w=>window.dadamUseAI(w);
  const seekTo=t=>{const a=$('reviewAudio');if(!a)return;a.currentTime=Math.max(0,+t||0);a.play().catch(()=>{});const i=current?.segments.findIndex((s,k,arr)=>s.start<=t&&(!arr[k+1]||arr[k+1].start>t));const el=document.querySelectorAll('#segments .seg')[i];el?.scrollIntoView({block:'center',behavior:'smooth'})};
  const tsec=s=>{const m=String(s).match(/(\d+):(\d{2})(?::(\d{2}))?/);if(!m)return null;return m[3]!==undefined?(+m[1])*3600+(+m[2])*60+(+m[3]):(+m[1])*60+(+m[2])};
  const linkTimes=(el,text)=>{el.replaceChildren();String(text).split(/(\[?\(?\d{1,2}:\d{2}(?::\d{2})?\)?\]?)/).forEach(part=>{const t=/^\[?\(?\d{1,2}:\d{2}/.test(part)?tsec(part):null;if(t===null){el.append(document.createTextNode(part));return}const b=make('button',part.replace(/[\[\]()]/g,''),'tlink');b.type='button';b.title='이 부분 듣기';b.onclick=()=>seekTo(t);el.append(b)})};
@@ -1602,7 +1626,7 @@ async function docText(f){
   if(!segsOf(p).length)return st('요약할 스크립트가 없습니다.');
   const heads=k==='custom'?customHeads():TPL[k].heads;
   const put=async(r,msg)=>{if(current!==p)return;const mm=String(p.notes||'').match(/\n*■ 메모 정리 \([^)]*\)[\s\S]*$/);p.notes=r+(mm?'\n\n'+mm[0].trim():'');$('notes').value=p.notes;await save(p);writeScript(p);st(msg)}; // 메모 정리는 남긴다
-  if(!hasKey())return put(localTpl(p,k),TPL[k].name+' 완료 (내 PC 자동 정리 · Gemini 키 연결 + 「AI 모델 사용」을 켜면 문장으로 정리합니다)');
+  {const u=await hasKey('요약');if(u===null)return st('API 키를 입력한 뒤 「AI 요약」을 다시 누르세요.');if(!u)return put(localTpl(p,k),TPL[k].name+' 완료 (내 PC 자동 정리 · Gemini 키 연결 + 「AI 모델 사용」을 켜면 문장으로 정리합니다)');}
   try{await geminiReady('Google Gemini에 현재 스크립트(글자)를 보내 「'+TPL[k].name+'」 형식으로 정리할까요? 기밀 자료는 보내지 마세요.')}catch(e){return st(e.message)}
   st('「'+TPL[k].name+'」 정리 중…');
   const prompt=tplPrompt(p,k);
@@ -1642,7 +1666,7 @@ async function docText(f){
   return sc.length?'관련 발언 '+sc.length+'곳 (내 PC에서 찾음 · 원문 그대로):\n'+sc.map(x=>'['+fmt(x.s.start)+'] '+nm(p,x.s)+': '+x.s.text).join('\n'):'관련 발언을 찾지 못했습니다. 다른 낱말로 물어보세요.';
  }
  ask.onkeydown=async e=>{if(e.key!=='Enter')return;e.preventDefault();const q=ask.value.trim(),p=current;if(!q||!p)return;ans.hidden=false;
-  if(!hasKey()){linkTimes(ans,localAnswer(p,q));return}
+  {const u=await hasKey('질문');if(u===null){ans.textContent='API 키를 입력한 뒤 다시 질문하세요.';return}if(!u){linkTimes(ans,localAnswer(p,q));return}}
   try{await geminiReady('질문과 현재 스크립트(글자)를 Google Gemini에 보내 답을 받을까요? 기밀 자료는 보내지 마세요.')}catch(x){linkTimes(ans,localAnswer(p,q));return}
   ans.textContent='답 찾는 중…';
   try{const r=await geminiCall([{text:'아래 회의 스크립트만 근거로 질문에 한국어로 짧게 답하세요. 스크립트에 없으면 "스크립트에 없음"이라고 하세요. 근거가 된 발언의 시각을 문장마다 [mm:ss]로 붙이세요. 금액·숫자는 스크립트 표기 그대로.\n질문: '+q+'\n\n'+transcript()}],{temperature:0});if(current===p)linkTimes(ans,'Gemini 답 (근거 시각을 눌러 원음 확인):\n'+r)}
@@ -1668,7 +1692,7 @@ async function docText(f){
   png.onclick=()=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=W*2;c.height=H*2;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>download(b,(p.title||'회의')+'_마인드맵.png'),'image/png')};img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)};
  }
  mmBtn.onclick=async()=>{const p=current;if(!p||!segsOf(p).length)return info('스크립트가 없습니다.');
-  if(!hasKey())return drawMap(p,localTopics(p));
+  {const u=await hasKey('마인드맵');if(u===null)return info('API 키를 입력한 뒤 다시 누르세요.');if(!u)return drawMap(p,localTopics(p))}
   try{await geminiReady('스크립트(글자)를 Google Gemini에 보내 주제별 마인드맵을 만들까요? (키가 없거나 취소하면 내 PC에서 용어 기준으로 만듭니다)','보내기','내 PC로')}catch(e){return drawMap(p,localTopics(p))}
   info('마인드맵 만드는 중…');
   try{const out=JSON.parse(await geminiCall([{text:'회의 스크립트를 주제 3~7개로 묶고, 주제마다 핵심 논점 2~4개를 25자 이내로 쓰고, 논점마다 근거 발언 시각(초, 숫자)을 t로 주세요. 스크립트에 없는 내용 금지.\n\n'+p.segments.map(s=>Math.round(s.start)+'초 '+nm(p,s)+': '+s.text).join('\n')}],{temperature:0,responseMimeType:'application/json',responseSchema:{type:'object',properties:{topics:{type:'array',items:{type:'object',properties:{name:{type:'string'},points:{type:'array',items:{type:'object',properties:{text:{type:'string'},t:{type:'number'}},required:['text','t']}}},required:['name','points']}}},required:['topics']}}));
@@ -1743,7 +1767,7 @@ async function docText(f){
   const ms=await memosOf(p);if(!ms.length)return st('이 회의에 붙은 메모가 없습니다. 녹음 중 오른쪽 📝 메모에 짧게 적어 두면 여기서 문장으로 살립니다.');
   const put=async(txt,msg)=>{if(current!==p)return;const head='■ 메모 정리 ('+new Date().toLocaleString('ko-KR')+')';p.notes=(p.notes?p.notes.replace(/\n*■ 메모 정리 \([^)]*\)[\s\S]*$/,'')+'\n\n':'')+head+'\n'+txt;$('notes').value=p.notes;await save(p);writeScript(p);st(msg)};
   const local=()=>ms.map(m=>'- 메모 ['+fmt(m.at)+(m.est?' 어림':'')+'] '+m.text+'\n'+(near(p,m.at).slice(-4).map(s=>'    '+line(p,s)).join('\n')||'    (그 시각 앞뒤 발언 없음)')).join('\n');
- if(!window.dadamAIok())return put(local(),'메모 '+ms.length+'개 정리 (내 PC: 메모 아래에 그 시각 앞뒤 발언 원문을 붙였습니다)');
+ {const u=await window.dadamUseAI('메모 살리기');if(u===null)return st('API 키를 입력한 뒤 다시 누르세요.');if(!u)return put(local(),'메모 '+ms.length+'개 정리 (내 PC: 메모 아래에 그 시각 앞뒤 발언 원문을 붙였습니다)');}
   try{await geminiReady('메모 '+ms.length+'개와 그 시각 앞뒤 스크립트(글자)를 Google Gemini에 보내 완성된 문장으로 바꿀까요? 기밀 자료는 보내지 마세요.','보내기','내 PC로')}catch(e){return put(local(),'메모 '+ms.length+'개 정리 (내 PC)')}
   st('메모 살리는 중…');
   const prompt='회의 중 사람이 짧게 적은 메모를, 그 시각 앞뒤 발언만 근거로 완성된 한국어 문장(1~2문장)으로 바꾸세요.\n규칙: 발언에 없는 내용은 쓰지 말 것. 숫자·금액·날짜·이름은 발언 표기 그대로. 근거가 된 발언 시각을 [mm:ss]로 붙일 것. 근거를 찾지 못하면 메모를 그대로 두고 "(근거 발언 확인 필요)"라고 쓸 것.\n출력: 메모마다 "- 메모: <원래 메모>\\n  → <완성 문장>" 형식.\n\n'

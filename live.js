@@ -358,7 +358,8 @@ async function runAI(action,button,statusId){
   if(action==='transcribe'&&provider==='gemini'&&nativeAsr?.ready&&((p.blob?.size||0)>10*1048576||(p.duration||0)>600)){provider='local';status(statusId,'10분 넘는 음성 파일은 API 키를 쓰지 않고 이 PC의 로컬 AI로 받아씁니다. 오타 수정·핵심 정리는 「AI 활용」에서 하세요.')} // 용량이 큰 파일은 API를 쓰지 않는다
   if(action==='summary'){
    if(!p.segments.length)throw new Error('요약할 스크립트가 없습니다.');
-   if(!(window.dadamAIok?window.dadamAIok():$('geminiKey').value.trim())){ // Gemini 키가 없거나 「AI 모델 사용」이 꺼져 있으면: 내 PC에서 핵심 문장(금액·결정·요청·질의)을 뽑아 정리 (외부 전송 없음)
+   const useAI=window.dadamUseAI?await window.dadamUseAI('요약'):!!$('geminiKey').value.trim();if(useAI===null)throw new Error('API 키를 입력한 뒤 다시 누르세요.');
+   if(!useAI){ // Gemini 키가 없거나 「아니오」를 고르면: 내 PC에서 핵심 문장(금액·결정·요청·질의)을 뽑아 정리 (외부 전송 없음)
     const r=localSummary(p);if(current!==p)throw new Error('회의가 변경되어 결과를 적용하지 않았습니다.');
     p.notes=r;$('notes').value=r;await save();writeScript(p);status(statusId,'요약 완료 (내 PC에서 핵심 문장 뽑기 · Gemini 키를 연결하면 문장으로 정리된 요약도 만들 수 있습니다)');return}
    await geminiReady('Google Gemini에 현재 스크립트를 전송해 요약할까요? API 비용이 발생할 수 있습니다. 기밀 자료는 전송하지 마세요.');
