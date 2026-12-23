@@ -403,7 +403,7 @@ async function runAI(action,button,statusId){
    else await localReady();
    const t=await transcribeAll(p,provider,statusId);
    if(p.segments.length&&!window.dadamAutoReplace&&!await ask('현재 스크립트를 AI 새 초안으로 교체할까요? 원본 음성은 유지됩니다.'))throw new Error('교체 취소 · 기존 스크립트를 유지했습니다.');
-   p.previousDraft={speakers:p.speakers,segments:p.segments};p.speakers=t.speakers;p.segments=t.segments;if(t.diarInfo)p.diarInfo=t.diarInfo;await save();$('live').textContent='';liveRendered=0;renderLive(p);if(!$('review').hidden)renderReview();
+   p.previousDraft={speakers:p.speakers,segments:p.segments};p.speakers=t.speakers;p.segments=t.segments;if(t.diarInfo)p.diarInfo=t.diarInfo;{const k=window.dadamIntroNames?.(p);if(k)status(statusId,'자기소개한 이름 '+k+'곳을 화자명으로 붙였습니다.')}await save();$('live').textContent='';liveRendered=0;renderLive(p);if(!$('review').hidden)renderReview();
   }
   writeScript(p);status(statusId,'처리 완료. 원본과 대조해 주세요.');
  }catch(e){status(statusId,e.message)}

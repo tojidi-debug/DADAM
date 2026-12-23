@@ -1833,7 +1833,7 @@ async function docText(f){
     window.DADAM_DIAR_TH=th;window.DADAM_DIAR_N=n>0?n:0;try{await runAI('recheck',$('recheck'),'summaryStatus')}finally{pv.value=old;delete window.DADAM_DIAR_TH;delete window.DADAM_DIAR_N;b.disabled=false}return}
    try{info('원음 읽는 중…');const pcm=await pcmOf(p.blob);info('목소리 비교 중… (길이에 따라 수십 초~몇 분, 이 기기 안에서 처리)');
     const dz=await diarRun(pcm,n,th);if(current!==p)return;if(!dz?.segments?.length)throw new Error('말소리 구간을 찾지 못했습니다');
-    const k=assign(p,dz.segments);p.diarInfo={n:k,sec:dz.sec,manual:{th,n}};await save(p);renderReview();
+    const k=assign(p,dz.segments);window.dadamIntroNames?.(p);p.diarInfo={n:k,sec:dz.sec,manual:{th,n}};await save(p);renderReview();
     info('화자 '+k+'명으로 다시 나눴습니다'+(k<2?' · 그래도 1명이면 「아주 잘게」나 사람 수를 골라 다시 해 보세요':'')+' · 이름은 화자 이름을 눌러 바꿀 수 있습니다. (되돌리기: ↩)')}
    catch(e){info('화자 나누기 실패: '+e.message)}finally{b.disabled=false}};
  };
@@ -1937,3 +1937,34 @@ setTimeout(()=>{const bar=typeof reviewBar==='function'?reviewBar():null;if(!bar
 /* ---------- 56. v0.4.6: 참고자료 칸과 「+ 파일」을 한 묶음으로 (좁으면 둘이 함께 다음 줄로) ---------- */
 setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtline');if(!ib||!mt||ib.parentElement.classList.contains('rgrp'))return;
  const g=document.createElement('div');g.className='rgrp';mt.before(g);g.append(mt,ib)},80);
+
+/* ---------- 57. v0.4.6: 자기소개(이름을 말하면) → 그 이름을 화자명으로 ----------
+   "MBN 이혁춘 기자인데요", "청사관리본부장 김학윤입니다", "저는 홍길동입니다" 같은 첫머리 소개를 찾는다.
+   · 그 발언의 화자가 아직 기본 이름(질의자1·답변자1·화자1 등)이면 → 화자 이름을 바꾼다
+   · 이미 다른 이름(장관, 다른 소개 이름)이면 → 목소리가 비슷해 묶인 것으로 보고 새 화자를 만들어,
+     그 발언부터 같은 화자로 이어지는 발언까지 옮긴다 (다른 화자가 끼면 거기서 멈춤) */
+(()=>{
+ const TITLE='기자|특파원|앵커|위원장|위원|의원|교수|박사|변호사|회계사|대변인|장관|차관|청장|차장|본부장|국장|실장|부장|과장|팀장|센터장|원장|이사장|이사|대표|사무관|주무관|기획관|정책관|조사관|감독관|담당관|기장|단장|소장|총장|처장|선임|책임|대리|주임|사원';
+ const STOP=/^(질문|답변|이번|오늘|지금|여기|저희|우리|그래서|그러니까|네|예|아니|관련|다음|제가|저는|정부|기관|발표|소속|이름|말씀|부탁|감사|안녕)/;
+ const DEF=/^(질의자|답변자|화자|발언자|Q|A|미지정|화자 미지정|확인필요)\s*\d*$/;
+ const nm=x=>x&&/^[가-힣]{2,4}$/.test(x)&&!STOP.test(x);
+ function intro(text){const t=String(text||'').replace(/^(네|예|안녕하세요|안녕하십니까)[.,!\s]*/,'').slice(0,70);let m;
+  // 이름 + 직함 + 입니다/인데요 (예: 이혁춘 기자인데요)
+  if((m=t.match(new RegExp('([가-힣]{2,4})\\s?('+TITLE+')(?:입니다|이에요|예요|인데요|이고요|이구요)')))&&nm(m[1]))return m[1]+' '+m[2];
+  // 직함 + 이름 + 입니다 (예: 청사관리본부장 김학윤입니다, 기장 김학윤입니다)
+  if((m=t.match(new RegExp('[가-힣]*?('+TITLE+')\\s([가-힣]{2,4})(?:입니다|이에요|예요|인데요|이고요)')))&&nm(m[2]))return m[2]+' '+m[1];
+  // 저는 홍길동입니다 / 홍길동이라고 합니다
+  if((m=t.match(/(?:저는|제 이름은)\s?([가-힣]{2,4})(?:입니다|이에요|예요|이라고 합니다|라고 합니다)/))&&nm(m[1]))return m[1];
+  return ''}
+ window.dadamIntro=intro;
+ window.dadamIntroNames=p=>{if(!p?.segments?.length)return 0;let n=0;const S=p.segments;
+  for(let i=0;i<S.length;i++){const label=intro(S[i].text);if(!label)continue;
+   const sp=p.speakers.find(x=>x.id===S[i].speaker);if(!sp)continue;
+   if(sp.name===label)continue;
+   const same=p.speakers.find(x=>x.name===label);
+   if(DEF.test(sp.name)&&!same){sp.name=label;sp.intro=true;n++;continue}
+   // 다른 사람 이름이 이미 붙은 화자 → 새(또는 같은 이름의 기존) 화자로 옮김
+   const ns=same||{id:uid(),name:label,role:sp.role||'other',intro:true};if(!same)p.speakers.push(ns);
+   const from=S[i].speaker;for(let j=i;j<S.length&&S[j].speaker===from;j++)S[j].speaker=ns.id;n++}
+  return n};
+})();
