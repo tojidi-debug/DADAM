@@ -97,6 +97,16 @@ img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-eve
 body.hasres #ring{width:86px!important;padding:6px}body.hasres #today{display:none}body.hasres #listenCard{padding:6px 8px;display:flex;align-items:center;gap:10px}
 body.hasres #listenCard #ring{margin:0}body.hasres #listenRow{margin:0;flex:1;justify-content:space-between}#who{display:none}
 #recs span{font-size:10.5px}#tipbox{padding:7px 10px}
+/* 동물별 색 테마: 고양이 핑크 · 강아지 하늘 · 앵무새 민트 */
+body{--t1:#fff4e8;--t2:#f6c48f;--t3:#c25a2a;--tb:#fffbe9;--tl:#f3d98b}
+body[data-pet=cat]{--t1:#fff0f2;--t2:#f5b5bf;--t3:#d0607a;--tb:#fff5f7;--tl:#f7c7d0}
+body[data-pet=dog]{--t1:#eef6ff;--t2:#a9cdf2;--t3:#3d7fc4;--tb:#f3f9ff;--tl:#bcd9f5}
+body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5e6cf}
+#bubble{background:var(--t1)!important;border-color:var(--t2)!important;color:var(--t3)!important}#bubble::before{border-right-color:var(--t2)!important}
+#tipbox{background:var(--tb)!important;border-color:var(--tl)!important}#tipbox h3{color:var(--t3)!important}#recs span{color:var(--t3)!important}
+#ring::after{border-color:var(--t2)!important}#tabs button.on{color:var(--t3)!important}#hello b{color:var(--t3)!important}
+#fileBtn{background:var(--t1)!important;color:var(--t3)!important}#profSave{background:var(--t2)!important}#looks button.on{border-color:var(--t3)!important;background:var(--t1)!important}
+#dbar button{background:var(--t1)!important}#dsum{color:var(--t3)!important}
 </style></head><body>
 <div class="app">
  <section class="scr" id="pick" hidden>
