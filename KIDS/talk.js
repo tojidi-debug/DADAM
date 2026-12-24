@@ -31,13 +31,22 @@ async function voiceToPet(){const btn=$('vtp');let st;try{st=await navigator.med
  for(let i=0;i<n;i++)({cat:()=>meow(t+i*.55,.45,600+i*40,1.3),dog:()=>bark(t+i*.3,330+i*10),bird:()=>chirp(t+i*.15,2500+i*120)})[pet]();
  $('vtpMsg').textContent=`${n}마디를 ${({cat:'야옹',dog:'멍멍',bird:'짹짹'})[pet]} 소리로 바꿨어요!`}
 /* 몸짓 읽기: 꼬리·귀·눈을 고르면 기분 추정 */
-const BODY={cat:{tail:[['꼬리 꼿꼿이 위로','happy'],['꼬리 탁탁 휘두름','annoyed'],['꼬리 부풀림','lonely'],['꼬리 감싸고 웅크림','sleepy']],ear:[['귀 앞으로 쫑긋','play'],['귀 옆으로 납작','annoyed'],['귀 뒤로 젖힘','lonely'],['귀 편안히','sleepy']],eye:[['천천히 눈 깜빡','happy'],['동공 크게','play'],['가늘게 뜸','sleepy'],['빤히 노려봄','annoyed']]},
- dog:{tail:[['꼬리 크게 흔듦','happy'],['꼬리 높이 빳빳','annoyed'],['꼬리 다리 사이로','lonely'],['꼬리 축 늘어짐','sleepy']],ear:[['귀 쫑긋 앞으로','play'],['귀 뒤로 젖힘','lonely'],['귀 편안히','happy'],['귀 납작+이빨 보임','annoyed']],eye:[['부드러운 눈','happy'],['밥그릇 보며 침','hungry'],['하품·눈 감김','sleepy'],['흰자 보임','lonely']]},
- bird:{tail:[['날개 파닥파닥','play'],['깃털 부풀려 동그램','sleepy'],['몸 낮추고 부리 벌림','annoyed'],['고개 까딱까딱','happy']],ear:[['볏 바짝 세움','play'],['볏 납작','annoyed'],['볏 편안히','happy'],['볏 뒤로 눕힘','lonely']],eye:[['눈동자 커졌다 작아짐','play'],['눈 반쯤 감김','sleepy'],['먹이통 쳐다봄','hungry'],['구석에 숨음','lonely']]}};
-const BLAB={cat:['꼬리','귀','눈'],dog:['꼬리','귀','눈'],bird:['몸·날개','볏','눈·행동']};
+const BODY={cat:{tail:[['꼬리 곧게 세우고 다가옴','happy'],['꼬리 크게 좌우로 휘두름','annoyed'],['꼬리 다리 사이로·털 부풀림','lonely'],['꼬리로 몸 감고 웅크림','sleepy']],
+  ear:[['귀 위로 쫑긋','play'],['귀 양옆으로(마징가 귀)','annoyed'],['귀 머리에 납작','lonely'],['귀 편안히','sleepy']],
+  eye:[['천천히 눈 깜빡','happy'],['동공 크게·엉덩이 실룩','play'],['눈 가늘게 꿈뻑','sleepy'],['빤히 노려봄·수염 앞으로','annoyed']],
+  act:[['부비부비·배 보이고 뒹굴','happy'],['밥그릇 앞 서성·졸졸','hungry'],['창밖 새 보며 캭캭','play'],['숨기·과한 그루밍','lonely']]},
+ dog:{tail:[['꼬리 높이 빠르게 흔듦','happy'],['꼬리 세우고 멈춤','annoyed'],['꼬리 다리 사이로','lonely'],['꼬리 낮게 천천히','sleepy']],
+  ear:[['귀 쫑긋 앞으로','play'],['귀 뒤로 젖힘','lonely'],['귀 편안히','happy'],['귀 납작+이빨 보임','annoyed']],
+  eye:[['부드러운 눈','happy'],['밥그릇 보며 침','hungry'],['하품·눈 감김','sleepy'],['흰자 보임','lonely']],
+  act:[['앞다리 숙이고 엉덩이 들기','play'],['하품·코 핥기·고개 돌림','annoyed'],['몸 뻣뻣하게 굳음','annoyed'],['배 보이며 구르기','happy']]},
+ bird:{tail:[['날개 파닥파닥','play'],['깃털 부풀려 동그램','sleepy'],['목·등 깃털 부풀리고 낮춤','annoyed'],['고개 까딱까딱','happy']],
+  ear:[['볏 바짝 세움','play'],['볏 납작','annoyed'],['볏 편안히','happy'],['볏 뒤로 눕힘','lonely']],
+  eye:[['동공 커졌다 작아짐','annoyed'],['눈 반쯤 감김','sleepy'],['먹이통 쳐다봄','hungry'],['구석에 숨음','lonely']],
+  act:[['휘파람·재잘재잘','happy'],['부리 갈기(뽀득뽀득)','sleepy'],['꼬리깃 흔들며 으르렁','annoyed'],['끽끽 길게 울기','lonely']]}};
+const BLAB={cat:['꼬리','귀','눈','행동'],dog:['꼬리','귀','눈','몸짓'],bird:['몸·날개','볏','눈','소리·행동']};
 let bodySel={};
 function openBody(){bodySel={};const B=BODY[pet],box=$('bodyRows');box.textContent='';
- ['tail','ear','eye'].forEach((k,i)=>{const r=document.createElement('div');r.className='brow';r.innerHTML='<b>'+BLAB[pet][i]+'</b>';
+ ['tail','ear','eye','act'].forEach((k,i)=>{const r=document.createElement('div');r.className='brow';r.innerHTML='<b>'+BLAB[pet][i]+'</b>';
   for(const [t,s] of B[k]){const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>{bodySel[k]=s;[...r.querySelectorAll('button')].forEach(x=>x.classList.toggle('on',x===b))};r.append(b)}box.append(r)});
  $('bodySheet').hidden=false}
 function bodyResult(){const v=Object.values(bodySel);if(!v.length)return;const c={};for(const s of v)c[s]=(c[s]||0)+1;const st=Object.entries(c).sort((a,b)=>b[1]-a[1])[0][0];

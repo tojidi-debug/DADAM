@@ -108,13 +108,25 @@ function decide(frames){
  else{const v=Math.max(S.birdvoc,S.chirp),q=S.squawk,lf=loud>.08?1:loud>.04?.5:0;
   sc.hungry=v*(.25+.6*mealF)*(.6+.4*rep)+q*.3*mealF;sc.play=S.chirp*(.3+.4*high)*(1-.5*night)+.15*rep*v;sc.happy=S.birdvoc*(.5+.3*(dur>3?1:0))*(1-.5*night)+S.speech*.3;
   sc.annoyed=q*(.6+lf);sc.lonely=q*.4*rep+v*.25*rep*(1-.5*mealF);sc.sleepy=soft*.4*v+.5*night*v*(1-lf)}
+ /* 자료 기반 보정: 소리 길이·반복·높이 */
+ const evLen=events?dur/events:dur;
+ if(pet==='cat'){const m=S.meow;
+  if(events<=1&&evLen<=1&&m>.3){sc.happy+=.35*m;why.push('짧은 야옹(인사)')}
+  if(events>=3&&evLen<1.2)sc.play+=.25*m;
+  if(evLen>1.6&&m>.3){sc.lonely+=.35*m;why.push('길게 우는 소리')}
+  if(S.purr>.3&&hz>=200&&hz<=320){sc.hungry+=.4*S.purr;why.push('높은 골골(조르기)')}}
+ else if(pet==='dog'){const b=Math.max(S.bark,S.bowwow);
+  if(b>.3&&high<.25&&rep>.5){sc.annoyed+=.35*b;why.push('낮고 반복되는 짖음(경계)')}
+  if(b>.3&&high>.6&&evLen<.8)sc.play+=.25*b}
+ else{if(soft&&S.squawk<.2)sc.sleepy+=.15}
  sc.hungry*=fedRecent;sc.play*=(.6+.6*playF);if(sPlay!=null&&sPlay<1)why.push('방금 놀았어요');
  const feat=featOf(S,hz,loud,events,dur),ex=LS.get('learn_'+pet,[]),kn=knn(feat,ex);
  if(kn){const w=Math.min(.85,.35+ex.length*.02);for(const k of STATES)sc[k]=(sc[k]||0)*(1-w)+kn[k]*w*2;why.push('우리 아이 기록 '+ex.length+'개 반영')}
  const tot=STATES.reduce((s,k)=>s+Math.max(0,sc[k]||0),0)||1,p={};for(const k of STATES)p[k]=Math.max(0,sc[k]||0)/tot;
  const st=STATES.reduce((a,k)=>p[k]>p[a]?k:a,STATES[0]);
  if(sounds.length)why.unshift(sounds.slice(0,3).join('·')+(events>1?' '+events+'번':''));if(hz)why.push(hz>700?'높은 소리':hz<400?'낮은 소리':'보통 높이');
- return {st,p,sounds,why,conf:p[st],feat}}
+ const sos=(S.hiss>.5||S.growl>.5||(S.whimper>.5&&dur>3)||(S.caterwaul>.6&&pet==='cat'))?1:0;
+ return {st,p,sounds,why,conf:p[st],feat,sos}}
 function countEvents(a){let n=0,on=false;for(const v of a){if(!on&&v>.3){n++;on=true}else if(on&&v<.15)on=false}return n}
 function featOf(S,hz,loud,ev,dur){return [S.meow,S.purr,S.hiss,S.caterwaul,S.bark,S.yip,S.howl,S.growl,S.whimper,S.birdvoc,S.chirp,S.squawk,Math.min(1,hz/1500),Math.min(1,loud*10),Math.min(1,ev/5),Math.min(1,dur/10)]}
 function knn(f,ex){ex=ex.filter(e=>e.f.length===f.length);if(ex.length<3)return null;const d=ex.map(e=>({st:e.st,d:Math.hypot(...f.map((v,i)=>v-e.f[i]))})).sort((a,b)=>a.d-b.d).slice(0,5);
@@ -125,7 +137,7 @@ function showResult(r){const box=$('result');box.hidden=false;
  if(r.pic==null){const [i,t]=pick(stList(r.st));r.pic=i;r.line=t}
  $('who').textContent=nick()+'의 마음';$('resChar').innerHTML=PIC(pet,r.pic);$('bubble').textContent=r.line;
  const [m,s]=MOOD[r.st];$('chips').innerHTML=r.st==='unknown'?'':`<span>기분 <b>${m}</b></span><span>상태 <b>${s}</b></span><span>${NAME[r.st]} <b>${Math.round(r.conf*100)}%</b></span>`;
- $('why').textContent=r.why.join(' · ');$('teach').hidden=r.st==='unknown';$('teachPick').hidden=true;
+ $('why').textContent=r.why.join(' · ');$('sos').hidden=!r.sos;$('teach').hidden=r.st==='unknown';$('teachPick').hidden=true;
  say('다시 들려주기 🎤');document.body.classList.add('hasres');box.classList.remove('pop');void box.offsetWidth;box.classList.add('pop');showTips(r.st);
  setTimeout(()=>box.scrollIntoView({behavior:'smooth',block:'center'}),60)}
 
