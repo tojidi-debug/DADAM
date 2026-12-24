@@ -32,7 +32,7 @@ function enter(p){pet=p;LS.set('pet',p);document.body.dataset.pet=p;
  $('bigChar').innerHTML=PIC(p,SET().listen);hello();$('result').hidden=true;$('tipbox').hidden=true;renderDiary();renderToday();renderLog();renderTrait();show('main');loadModel();
  if(!prof().name)setTimeout(openProf,300)}
 function hello(){$('petLogo').src='img/logo_'+pet+'.webp';$('petTitle').textContent=PETS[pet].name+' 집사용';const n=prof().name,a=ageText();
- $('hello').innerHTML=n?`안녕, <b>${esc(J(n,'아','야'))}</b>! 오늘 기분은 어때?${a?` <small>${a}</small>`:''}`:`우리 ${PETS[pet].name} 소리를 들려주세요`;say('눌러서 들려주세요')}
+ $('hello').innerHTML=n?`안녕, <b>${esc(J(n,'아','야'))}</b>! 오늘 기분은 어때?${a?` <small>${a}</small>`:''}`:`우리 ${PETS[pet].name} 소리를 들려주세요`;say('눌러서 들려주세요 🎤')}
 function say(t){$('hint').textContent=t}
 
 /* ---------- 정보 (이름·나이·좋아하는 것) ---------- */
@@ -67,7 +67,7 @@ async function toggleRec(){if(rec&&rec.state==='recording')return rec.stop();
   const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});chunks=[];await analyzeBlob(blob)};
  actx=actx||new AudioContext();if(actx.state==='suspended')await actx.resume();
  const src=actx.createMediaStreamSource(stream);an=actx.createAnalyser();an.fftSize=1024;src.connect(an);
- rec.start();document.body.classList.add('rec');say('듣고 있어요… (다시 누르면 끝)');$('result').hidden=true;$('tipbox').hidden=true;
+ rec.start();document.body.classList.add('rec');document.body.classList.remove('hasres');say('듣고 있어요… (다시 누르면 끝)');$('result').hidden=true;$('tipbox').hidden=true;
  const t0=Date.now(),buf=new Uint8Array(an.fftSize);
  const loop=()=>{an.getByteTimeDomainData(buf);let s=0;for(const v of buf)s+=(v-128)**2;$('ring').style.setProperty('--lv',Math.min(1,Math.sqrt(s/buf.length)/40).toFixed(2));
   $('timer').textContent=Math.floor((Date.now()-t0)/1000)+'초';raf=requestAnimationFrame(loop)};loop();
@@ -126,8 +126,8 @@ function showResult(r){const box=$('result');box.hidden=false;
  $('who').textContent=nick()+'의 마음';$('resChar').innerHTML=PIC(pet,r.pic);$('bubble').textContent=r.line;
  const [m,s]=MOOD[r.st];$('chips').innerHTML=r.st==='unknown'?'':`<span>기분 <b>${m}</b></span><span>상태 <b>${s}</b></span><span>${NAME[r.st]} <b>${Math.round(r.conf*100)}%</b></span>`;
  $('why').textContent=r.why.join(' · ');$('teach').hidden=r.st==='unknown';$('teachPick').hidden=true;
- say('또 들려주려면 눌러 주세요');box.classList.remove('pop');void box.offsetWidth;box.classList.add('pop');showTips(r.st);
- setTimeout(()=>box.scrollIntoView({behavior:'smooth',block:'start'}),60)}
+ say('다시 들려주기 🎤');document.body.classList.add('hasres');box.classList.remove('pop');void box.offsetWidth;box.classList.add('pop');showTips(r.st);
+ setTimeout(()=>box.scrollIntoView({behavior:'smooth',block:'center'}),60)}
 
 /* ---------- 상황별 팁 + 별점 (별점이 높은 팁을 더 자주, 낮은 팁은 빼기) ---------- */
 const tid=t=>{let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))|0;return 't'+(h>>>0).toString(36)};
@@ -138,7 +138,7 @@ function showTips(st){const p=prof(),n=nick(),out=[];
  if(p.toy&&['play','lonely','happy'].includes(st))out.push(`${J(n,'이가','가')} 좋아하는 ${p.toy}${ro(p.toy)} 같이 놀아보는 건 어때요?`);
  const pool=(PETS[pet].tip[st]||[]).filter(t=>{const r=rates()[tid(t)];return !(r&&r.n>=2&&r.s/r.n<2)})
   .map(t=>({t,k:(avgR(tid(t))??3)+Math.random()*1.6})).sort((a,b)=>b.k-a.k).map(x=>x.t);
- out.push(...pool.slice(0,out.length?1:2));
+ out.push(...pool.slice(0,out.length?0:1));
  const ag=ageGroup();
  if(ag==='baby'&&['hungry','sleepy','play'].includes(st))out.push(pet==='bird'?'아직 어린 친구라 따뜻하게, 먹이를 자주 확인해 주세요.':'아직 아기라 조금씩 자주 먹고 많이 자요. 무리하게 놀지 않게 해주세요.');
  if(ag==='senior'&&st!=='unknown')out.push(st==='play'?'나이가 있는 친구라 짧고 부드럽게 놀아주세요.':st==='hungry'?'나이가 있는 친구라 부드러운 음식과 물을 잘 챙겨 주세요.':'나이가 있는 친구라 편한 자리와 정기 검진을 챙겨 주세요.');
@@ -250,6 +250,7 @@ addEventListener('DOMContentLoaded',()=>{
  $('back').onclick=()=>{if(rec?.state==='recording')rec.stop();show('pick')};$('profBtn').onclick=openProf;
  $('profSave').onclick=saveProf;$('profClose').onclick=()=>$('profSheet').hidden=true;$('profSheet').onclick=e=>{if(e.target.id==='profSheet')$('profSheet').hidden=true};
  $('ring').onclick=toggleRec;
+ for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('on',x===b);for(const t of document.querySelectorAll('.tab'))t.hidden=t.id!=='t_'+b.dataset.t;scrollTo(0,0)};
  $('fileBtn').onclick=()=>$('file').click();$('file').onchange=e=>{const f=e.target.files[0];if(f){$('result').hidden=true;$('tipbox').hidden=true;say('파일 소리를 듣는 중…');analyzeBlob(f)}e.target.value=''};
  $('yes').onclick=()=>{if(last)teach(last.st)};
  $('no').onclick=()=>{const tp=$('teachPick');tp.textContent='';for(const s of STATES){const b=document.createElement('button');b.type='button';b.innerHTML=PIC(pet,stList(s)[0][0])+'<span>'+NAME[s]+'</span>';b.onclick=()=>teach(s);tp.append(b)}tp.hidden=false};

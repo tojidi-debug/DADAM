@@ -84,6 +84,19 @@ img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-eve
 .mainlogo{display:block;width:120px;margin:14px auto 0;border-radius:24px}
 #brand{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px}#brand img{width:40px;height:40px;border-radius:11px;object-fit:cover}#brand b{font-size:16px;color:#6b2f2a;white-space:nowrap}
 #hello{text-align:center;margin:8px 0 0}
+#tabs{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:440px;display:flex;background:#fff;border-top:1px solid #f1e2d6;padding:4px 8px calc(4px + env(safe-area-inset-bottom));z-index:5}
+#tabs button{flex:1;border:0;background:none;font-size:12px;font-weight:700;color:#b3a296;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 0}#tabs i{font-style:normal;font-size:22px}#tabs button.on{color:#c25a2a}
+.tab[hidden]{display:none}.app{padding-bottom:78px}
+#ring{width:min(44vw,170px)!important;padding:12px}#hint{font-size:14px;margin:6px 0 0}
+#why{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bubble{font-size:21px;padding:10px 6px}
+#tips li{font-size:12.5px}
+#listenCard{padding:12px 10px 8px;text-align:center}
+#listenRow{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:6px}#listenRow #hint{margin:0}
+#fileBtn{border:0;background:#fff1e2;color:#b5602c;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:700;white-space:nowrap}
+body.hasres #ring{width:86px!important;padding:6px}body.hasres #today{display:none}body.hasres #listenCard{padding:6px 8px;display:flex;align-items:center;gap:10px}
+body.hasres #listenCard #ring{margin:0}body.hasres #listenRow{margin:0;flex:1;justify-content:space-between}#who{display:none}
+#recs span{font-size:10.5px}#tipbox{padding:7px 10px}
 </style></head><body>
 <div class="app">
  <section class="scr" id="pick" hidden>
@@ -97,8 +110,9 @@ img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-eve
  <section class="scr" id="main" hidden>
   <div class="top"><button id="back" type="button">🏠 처음</button><div id="brand"><img id="petLogo" alt=""><b id="petTitle"></b></div><button id="profBtn" type="button">✏️ 정보</button></div>
   <div id="hello"></div>
+ <div class="tab" id="t_listen">
   <button id="today" type="button"><b>오늘의 팁</b><span id="todayTxt"></span></button>
-  <div class="stage"><button id="ring" type="button" aria-label="눌러서 소리 들려주기"><span id="bigChar"></span></button><div id="timer"></div><p id="hint"></p><p id="mstat"></p></div>
+  <div class="stage card" id="listenCard"><button id="ring" type="button" aria-label="눌러서 소리 들려주기"><span id="bigChar"></span></button><div id="timer"></div><div id="listenRow"><p id="hint"></p><button id="fileBtn" type="button" title="녹음 파일로 듣기">📁 파일</button></div><p id="mstat"></p></div>
   <div id="result" hidden>
    <p id="who"></p>
    <div class="resrow"><div id="resChar"></div><div id="bubble"></div></div>
@@ -107,14 +121,20 @@ img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-eve
    <div id="teachPick" hidden></div>
   </div>
   <div id="tipbox" class="card" hidden><h3 id="tiptitle"></h3><div id="recs" hidden></div><ul id="tips"></ul></div>
+ </div>
+ <div class="tab" id="t_care" hidden>
   <div id="trait" class="card" hidden><h3 id="traitTitle"></h3><ul id="traitList"></ul></div>
   <div id="diary" class="card"><h3>📒 오늘 기록 <small>무엇을 먹고, 무엇을 했나요?</small></h3><div id="dbar"></div>
    <div id="dnote" hidden><span id="dnoteLbl"></span><span id="dchips"></span><input id="dnoteIn" maxlength="30" autocomplete="off"><button id="dnoteOk" type="button">기록</button><button id="dnoteNo" type="button">×</button></div>
    <p id="dsum"></p><ul id="dtoday"></ul><p id="dempty">아직 오늘 기록이 없어요.</p></div>
   <div id="advice" class="card"><h3 id="advTitle"></h3><ul id="advList"></ul><button id="aiBtn" type="button" hidden>✨ 기기 안의 AI에게 더 물어보기</button><p id="aiOut" hidden></p></div>
-  <div class="tools"><button id="fileBtn" type="button">📁 파일로 듣기</button><button id="txt" type="button">📝 기록 저장</button><button id="bak" type="button">💾 백업</button><button id="rst" type="button">📂 불러오기</button><input id="rstFile" type="file" accept=".json,application/json" hidden><input id="file" type="file" accept="audio/*,video/*" hidden></div>
+ </div>
+ <div class="tab" id="t_log" hidden>
+  <div class="tools"><button id="txt" type="button">📝 기록 저장</button><button id="bak" type="button">💾 백업</button><button id="rst" type="button">📂 불러오기</button><input id="rstFile" type="file" accept=".json,application/json" hidden><input id="file" type="file" accept="audio/*,video/*" hidden></div>
   <p id="bakMsg"></p><h2>🐾 마음 기록</h2><ul id="log"></ul><p id="logEmpty">아직 기록이 없어용. 위 친구를 눌러 소리를 들려줘용!</p>
+ </div>
   <p class="foot">재미로 보는 추정이에요. 아파 보이면 꼭 동물병원에 물어봐 주세요.<br>소리는 이 기기 안에서만 듣고, 저장하거나 밖으로 보내지 않아요.</p>
+   <nav id="tabs"><button data-t="listen" class="on" type="button"><i>🎤</i>듣기</button><button data-t="care" type="button"><i>📒</i>기록·비서</button><button data-t="log" type="button"><i>🐾</i>마음일기</button></nav>
  </section>
 </div>
 <div id="profSheet" hidden><div class="sheet">
