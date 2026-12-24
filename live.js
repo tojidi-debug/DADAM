@@ -1374,11 +1374,12 @@ const DEF_TERMS=`K-IFRS, 일반기업회계기준, 외부감사법, 매출채권
 const DEF_MEM=()=>({v:1,terms:DEF_TERMS,names:'',fixes:[{from:'전환 사체',to:'전환사채',count:1,ok:true},{from:'충당 부체',to:'충당부채',count:1,ok:true},{from:'심사 관리',to:'심사감리',count:1,ok:true},{from:'알씨피에스',to:'RCPS',count:1,ok:true}],speakers:[],opt:{useFix:true,useTerms:true,autoSave:true,autoLoad:true},updated:''});
 let MEM=DEF_MEM(), TERMS={words:[],fix:[]};
 function rebuildTerms(){const o=MEM.opt||{};const words=o.useTerms!==false?[...String(MEM.terms||'').split(/[,，\n]/),...String(MEM.names||'').split(/[,，\n]/)].map(x=>x.trim()).filter(Boolean):[];
+ if(o.useFix!==false){const fw=MEM.fixes.filter(f=>f.ok&&f.to&&f.to.length>=2&&!/\s/.test(f.to)).sort((p,q)=>(q.count||1)-(p.count||1)||(q.auto||0)-(p.auto||0)).map(f=>f.to);words.unshift(...fw)} // 고친 낱말도 받아쓰기 힌트로
  TERMS={words:[...new Set(words)],fix:o.useFix!==false?MEM.fixes.filter(f=>f.ok&&f.from&&f.to).map(f=>[f.from,f.to]):[]}}
 const termPrompt=(ext)=>[...new Set([...(!ext&&window.dadamMeetTerms?window.dadamMeetTerms():[]),...TERMS.words])] /* ext=외부 AI(Gemini)로 보낼 때: 참고자료·회의 맥락 용어는 빼고 이 PC 받아쓰기에만 쓴다 */.slice(0,ext?60:28).join(', ')+(MEM.speakers?.length&&MEM.opt?.useTerms!==false?(TERMS.words.length?', ':'')+MEM.speakers.slice(0,ext?10:6).map(x=>x.name).join(', '):''); // 이 PC 받아쓰기(Whisper) 힌트는 224토큰 한도라 용어 28·이름 6개로 줄인다 (참고자료·맥락 용어가 앞에 온다)
 // AI 교정에 함께 보내는 '과거에 사람이 직접 고친 표기' (찾기·바꾸기·수정 이력, 최근·자주 쓴 것 우선 40개)
 const fixPrompt=()=>MEM.opt?.useFix===false?'':(MEM.fixes||[]).filter(f=>f.from&&f.to&&f.from!==f.to).sort((a,b)=>(b.count||1)-(a.count||1)).slice(0,40).map(f=>f.from+'→'+f.to).join(', ');
-function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a))t=t.split(a).join(b);return t}
+function fixTerms(t){for(const [a,b] of TERMS.fix)if(a&&t.includes(a)){if(b.includes(a)){const k='\u0001';t=t.split(b).join(k).split(a).join(b).split(k).join(b)}else t=t.split(a).join(b)}return t} // 고친 말 안에 원래 말이 들어 있어도(감리→심사감리) 두 번 바뀌지 않게
 function memToMd(m){const rows=m.fixes.map(f=>'| '+f.from+' | '+f.to+' | '+(f.count||1)+'회 | '+(f.ok?'자동 교정':'문맥 참고')+' |').join('\n');
  return '# DADAM_MEMORY\n\n다담노트가 음성 인식 정확도를 높이려고 쌓는 개인 기억입니다. (API 키·인증정보는 넣지 않습니다)\n마지막 갱신: '+m.updated+'\n\n## 오인식 교정 사전\n| AI 오인식 | 사용자 수정 | 누적 | 다음 회의 활용 |\n|---|---|---|---|\n'+rows
   +'\n\n## 회계·감사 전문용어\n'+m.terms+'\n\n## 고유명사(회사명·기관명·참석자)\n'+(m.names||'(없음)')+'\n\n## 확인된 화자 정보\n'+(m.speakers.map(x=>'- '+x.name+(x.role==='question'?' (질의)':x.role==='answer'?' (답변)':'')).join('\n')||'(없음)')
@@ -1400,7 +1401,10 @@ function learnTerm(before,after){ // 고친 낱말 차이만 본다: 숫자·금
  const x=a.slice(i,ja+1).join(' '), y=b.slice(i,jb+1).join(' ');if(!x||!y||x.length>20||y.length>20||/\d/.test(x+y))return;
  const hit=MEM.fixes.find(f=>f.from===x&&f.to===y);
  if(hit){hit.count=(hit.count||1)+1;if(!hit.ok&&hit.count>=2)hit.ok=true;saveMem();return} // 같은 수정을 다시 하면 횟수만 올리고, 2번째부터 자동 교정
- ask('앞으로 「'+x+'」를 「'+y+'」(으)로 자동 교정할까요? (DADAM Memory에 저장 · [나중에]는 이번엔 저장만 하고 같은 수정을 한 번 더 하면 자동 교정)','자동 교정','나중에').then(ok=>{MEM.fixes.push({from:x,to:y,count:1,ok:!!ok});saveMem()});
+ // 묻지 않고 바로 자동 교정에 추가 (다음 받아쓰기 힌트·교정에 반영). 잠깐 뜨는 안내에서 되돌릴 수 있다
+ const f={from:x,to:y,count:1,ok:true,auto:Date.now()};MEM.fixes.push(f);saveMem();
+ try{const t=document.createElement('div');t.className='learntoast';t.innerHTML='';t.append(make('span','🧠 「'+x+'」→「'+y+'」 다음부터 자동 교정'));const u=make('button','되돌리기');u.type='button';
+  u.onclick=()=>{MEM.fixes=MEM.fixes.filter(z=>z!==f);saveMem();t.remove()};t.append(u);document.body.append(t);setTimeout(()=>t.remove(),6000)}catch(e){}
 }
 function rememberSpeaker(name,role){if(!name||/^(질의자|답변자|발언자|화자)\s*\d*$|미지정|확인필요/.test(name))return;const s=MEM.speakers.find(x=>x.name===name);if(s)s.role=role||s.role;else MEM.speakers.unshift({name,role:role||'other'});MEM.speakers=MEM.speakers.slice(0,50);saveMem()}
 (async()=>{for(let i=0;i<20&&!db;i++)await new Promise(r=>setTimeout(r,300));await loadMem()})();

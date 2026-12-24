@@ -2105,3 +2105,35 @@ addEventListener('keydown',e=>{if(e.key!=='Escape')return;let n=0;
   const b=make('button',t,'tplchip');b.type='button';b.title=tip;b.onclick=()=>Promise.resolve().then(f).catch(e=>st(e.message));bar.append(b)}
  sumBtn.after(bar);
 })();
+
+/* ---------- 67. v0.4.7 보존 기간 지난 녹음 정리: 기간(일)을 정해 두면 지난 회의를 목록으로 띄워 골라 지운다 ---------- */
+(()=>{
+ const hist=$('history');if(!hist)return;const h2=hist.previousElementSibling;
+ const days=()=>Math.max(7,+lsGet('dadamKeepDays','90')||90);
+ const btn=make('button','🗂 오래된 녹음 정리','compact outline');btn.type='button';btn.style.cssText='margin-left:8px;font-size:12px;padding:2px 8px;vertical-align:middle';
+ const bar=make('div',undefined,'keepbar');bar.hidden=true;bar.style.cssText='font-size:12px;background:#fff7e6;border:1px solid #f3d9a4;border-radius:8px;padding:5px 9px;margin:4px 0;display:flex;gap:8px;align-items:center';
+ h2?.append(btn);hist.before(bar);
+ const old=async()=>{const lim=Date.now()-days()*864e5;return (await store('projects','getAll')).filter(p=>new Date(p.created).getTime()<lim).sort((a,b)=>a.created.localeCompare(b.created))};
+ const MB=p=>p.noAudio?0:(p.size||0)/1048576;
+ async function refresh(){const o=await old();btn.textContent='🗂 오래된 녹음 정리'+(o.length?' ('+o.length+')':'');
+  const snooze=+lsGet('dadamKeepSnooze','0');bar.hidden=!o.length||Date.now()<snooze;bar.replaceChildren();
+  if(o.length){const s=make('span','보존 기간('+days()+'일)이 지난 녹음 '+o.length+'개 · '+o.reduce((t,p)=>t+MB(p),0).toFixed(0)+'MB');const g=make('button','정리하기','compact primary'),l=make('button','일주일 뒤에','compact outline');g.type=l.type='button';
+   g.onclick=openList;l.onclick=()=>{lsSet('dadamKeepSnooze',String(Date.now()+7*864e5));bar.hidden=true};bar.append(s,g,l)}}
+ async function openList(){const busy=()=>audioBusy||saving||(rec&&rec.state!=='inactive');const d=document.createElement('dialog');d.className='ask';d.style.cssText='max-width:640px;width:92vw';
+  const top=make('div');top.style.cssText='display:flex;gap:6px;align-items:center;font-size:13px';const inp=document.createElement('input');inp.type='number';inp.min='7';inp.value=days();inp.style.width='70px';
+  top.append(make('b','보존 기간'),inp,make('span','일 지난 회의'));const box=make('div');box.style.cssText='max-height:52vh;overflow:auto;margin:8px 0;font-size:13px';
+  const info=make('p','','muted');info.style.fontSize='11.5px';info.textContent='녹음 원본·스크립트·요약을 이 앱에서 함께 지웁니다. RECORDING·문서\\DADAM NOTE 폴더에 따로 저장된 파일은 지우지 않습니다.';
+  const row=make('div',undefined,'askrow'),all=make('button','전체 선택','compact outline'),del=make('button','선택 삭제','compact primary'),x=make('button','닫기','compact outline');all.type=del.type=x.type='button';row.append(all,x,del);
+  let list=[];const paint=async()=>{list=await old();box.replaceChildren();if(!list.length)box.append(make('p','보존 기간이 지난 회의가 없습니다.'));
+   for(const p of list){const l=make('label',undefined,'check');l.style.cssText='display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid #eee';const c=document.createElement('input');c.type='checkbox';c.dataset.id=p.id;
+    const dt=new Date(p.created);l.append(c,make('span',dt.getFullYear()+'.'+(dt.getMonth()+1)+'.'+dt.getDate()),make('span',p.title),make('span',(p.noAudio?'스크립트만':MB(p).toFixed(1)+'MB')+(p.notes?' · 요약 있음':''),'muted'));box.append(l)}};
+  inp.onchange=()=>{lsSet('dadamKeepDays',String(Math.max(7,+inp.value||90)));paint().then(refresh)};
+  all.onclick=()=>{const cs=[...box.querySelectorAll('input[type=checkbox]')],on=cs.some(c=>!c.checked);cs.forEach(c=>c.checked=on)};
+  del.onclick=async()=>{const ids=[...box.querySelectorAll('input:checked')].map(c=>c.dataset.id);if(!ids.length)return;if(busy())return notice('현재 작업 완료 후 삭제해 주세요.');
+   if(!await ask('선택한 회의 '+ids.length+'개의 녹음 원본·스크립트·요약을 이 앱에서 지울까요? 되돌릴 수 없습니다.','삭제','취소'))return;
+   for(const id of ids){await store('projects','delete',id).catch(()=>{});await store('audio','delete',id).catch(()=>{});await store('audio','delete',id+':video').catch(()=>{});if(current?.id===id){current=null;$('live').textContent='';liveRendered=0}}
+   await paint();await refresh();history().catch(()=>{})};
+  x.onclick=()=>{d.close();d.remove()};d.append(make('h3','🗂 보존 기간 지난 녹음 정리'),top,box,info,row);document.body.append(d);d.showModal();paint()}
+ btn.onclick=openList;
+ (async()=>{for(let i=0;i<30&&!db;i++)await new Promise(r=>setTimeout(r,300));refresh().catch(()=>{})})();
+})();

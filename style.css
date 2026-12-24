@@ -893,3 +893,5 @@ section.media .introplay:hover{background:#c25a2a}
 body.dadamWork #liveCard .live:empty{filter:none;opacity:1;animation:dmBob .9s ease-in-out infinite}
 body.dadamWork #liveCard .live:empty::after{content:'작업 중…';color:#c25a2a;font-weight:600}
 @keyframes dmBob{0%,100%{background-position:center 40%}50%{background-position:center 34%}}
+
+.learntoast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#2b3440;color:#fff;font-size:12px;padding:7px 10px;border-radius:10px;z-index:9999;display:flex;gap:8px;align-items:center;box-shadow:0 4px 14px #0003}.learntoast button{background:#fff2;color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer}
