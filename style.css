@@ -795,3 +795,9 @@ section.media.recmode .liveSlot #liveCard{margin-top:8px}
 section.media.recmode .liveSlot #liveCard .live{max-height:max(160px,calc(100vh - var(--mh,480px) - 120px));min-height:160px}
 #tv.media.recmode .chlist{max-height:min(38vh,400px);overflow:auto}
 #tv .chlist h3 .tvCountry{max-width:150px}
+/* v0.4.6: 바로보기 크기 — 최소 크기는 지키고, 창을 크게 하면 화면도 함께 커진다 (좌우 여백 유지) */
+@media (min-width:1000px){
+ main:has(> section.media:not([hidden])){padding-left:max(clamp(32px,4vw,90px),calc((100% - 2100px)/2))!important;padding-right:max(clamp(32px,4vw,90px),calc((100% - 2100px)/2))!important}
+ section.media .medialayout{grid-template-columns:minmax(560px,1fr) clamp(230px,16vw,270px)}
+ section.media .viewerbox{min-height:315px;max-width:calc((100vh - 230px)*16/9);margin-left:auto;margin-right:auto;width:100%}
+}
