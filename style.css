@@ -801,3 +801,10 @@ section.media.recmode .liveSlot #liveCard .live{max-height:max(160px,calc(100vh 
  section.media .medialayout{grid-template-columns:minmax(560px,1fr) clamp(230px,16vw,270px)}
  section.media .viewerbox{min-height:315px;max-width:calc((100vh - 230px)*16/9);margin-left:auto;margin-right:auto;width:100%}
 }
+/* 다운로드 페이지 */
+#nav-download{color:#1f7a5a;background:#e6f5ee}#nav-download.active{background:#1f8a63;color:#fff}#nav-download.active .ni{color:#1f8a63}
+.dlcard{max-width:820px}.dlcard h2{margin:0 0 10px}
+.dlrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:8px 0}
+.dlinfo{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:#666}.dlinfo strong{font-size:14px;color:#2d221c}.dlver{font-size:11px;color:#1f8a63;border:1px solid #bfe3d2;border-radius:5px;padding:0 5px;margin-left:4px;font-weight:600}
+.dlbtn{flex:none;background:#1f8a63;color:#fff;text-decoration:none;font-weight:700;font-size:13px;padding:8px 14px;border-radius:8px}.dlbtn:hover{filter:brightness(1.07)}.dlbtn.ghost{background:#fff;color:#1f8a63;border:1px solid #bfe3d2}
+.dlsteps{font-size:12.5px;color:#555;margin:6px 0 10px 18px;padding:0;line-height:1.7}.dlnote{font-size:11.5px;color:#888;margin:6px 2px 0}
