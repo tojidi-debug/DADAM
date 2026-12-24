@@ -2025,3 +2025,9 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  new MutationObserver(()=>{if(sec.hidden)drop();else play()}).observe(sec,{attributes:true,attributeFilter:['hidden']});
  new MutationObserver(()=>{if(busy())drop()}).observe(box,{childList:true,subtree:true});
  if(!sec.hidden)setTimeout(play,500)}})();
+
+/* ---------- 65. ESC: 플로팅 메뉴에서 펼쳐진 창(최근 사용·메모 등) 닫기 ---------- */
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;let n=0;
+ for(const p of document.querySelectorAll('.frpanel,.fmpanel,.qpanel')){if(p.hidden||!p.offsetParent)continue;
+  const c=[...p.querySelectorAll('button')].find(b=>/^닫기/.test(b.textContent.trim())||b.classList.contains('frclose'));if(c){c.click();n++}}
+ if(n)e.preventDefault()});
