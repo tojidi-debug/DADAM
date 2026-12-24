@@ -2015,12 +2015,15 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.body.classList.add('isapp');
  if(/[?&]install=1/.test(location.search))setTimeout(()=>{try{show('download')}catch{}},600)})();
 
+/* 소개 영상 목록·파일은 항상 웹 홈페이지(github.io)에서 불러옴 — PC판도 따로 저장하지 않고 최신 목록 사용 */
+const INTRO={base:location.hostname==='tojidi-debug.github.io'?'':'https://tojidi-debug.github.io/DADAM/',list:['studio','seminar','cafe','briefing']};
+fetch(INTRO.base+'img/intro.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j)&&j.length)INTRO.list=j.filter(x=>/^[a-z0-9_-]+$/.test(x))}).catch(()=>{});
 /* ---------- 64. 바로보기 첫 화면: 소개 영상 첫 장면 + ▶ — 누르면 한 번 재생 → 끝나면 마스코트 화면 ---------- */
 (()=>{for(const sec of document.querySelectorAll('section.media')){const box=sec.querySelector('.viewerbox');if(!box)continue;
  const busy=()=>!!box.querySelector('canvas,webview,iframe,video:not(.introvid)');
  const drop=()=>{box.querySelectorAll('.introvid').forEach(v=>{v.pause();v.remove()});box.querySelector('.introplay')?.remove()};
  const play=()=>{if(sec.hidden||busy()||box.querySelector('.introvid'))return;
-  const v=document.createElement('video');v.className='introvid';const nm=['studio','seminar','cafe'][Math.floor(Math.random()*3)];v.src='img/intro_'+nm+'.mp4';v.poster='img/intro_'+nm+'.jpg';v.preload='none';v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소개 영상 재생';
+  const v=document.createElement('video');v.className='introvid';const L=INTRO.list,nm=L[Math.floor(Math.random()*L.length)];v.src=INTRO.base+'img/intro_'+nm+'.mp4';v.poster=INTRO.base+'img/intro_'+nm+'.jpg';v.preload='none';v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소개 영상 재생';
   const pb=document.createElement('button');pb.type='button';pb.className='introplay';pb.textContent='▶';pb.title='소개 영상 재생';
   const go=()=>{pb.remove();v.play().catch(drop)};pb.onclick=go;v.onclick=()=>{if(v.paused&&!v.currentTime)go()};
   v.onended=v.onerror=drop;box.prepend(v,pb)};
