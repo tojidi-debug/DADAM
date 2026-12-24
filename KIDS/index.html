@@ -107,6 +107,26 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
 #ring::after{border-color:var(--t2)!important}#tabs button.on{color:var(--t3)!important}#hello b{color:var(--t3)!important}
 #fileBtn{background:var(--t1)!important;color:var(--t3)!important}#profSave{background:var(--t2)!important}#looks button.on{border-color:var(--t3)!important;background:var(--t1)!important}
 #dbar button{background:var(--t1)!important}#dsum{color:var(--t3)!important}
+
+/* v0.4 말걸기·귀여움 */
+#talkGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#talkGrid button{border:2px solid var(--tl);background:var(--tb);border-radius:18px;padding:4px 2px 6px;font-size:12px;font-weight:800;color:var(--t3)}
+#talkGrid img{display:block;width:62%;margin:0 auto}
+.pop{animation:pop .45s}@keyframes pop{30%{transform:scale(1.12) rotate(-4deg)}60%{transform:scale(.95) rotate(3deg)}}
+.vrow{display:flex;align-items:center;gap:8px}#vtp,.pill,.resbtn button{border:0;border-radius:999px;background:var(--t2);color:#fff;font-weight:800;padding:8px 14px;font-size:13px;box-shadow:0 3px 0 #0000001a}
+#vtp.on{animation:pulse 1s infinite}@keyframes pulse{50%{transform:scale(1.08)}}#vtpMsg{font-size:12px;color:#8a6e60}
+.pill{width:100%}.fun{text-align:center;font-size:11px;color:#b3a296;margin:8px 0}
+.resbtn{display:flex;gap:6px;justify-content:center;margin-top:8px}.resbtn button{padding:6px 12px;font-size:12px}
+#bodySheet{position:fixed;inset:0;background:#0006;display:flex;align-items:flex-end;justify-content:center;z-index:20}#bodySheet[hidden]{display:none}
+#bodySheet .sheet{background:#fff;border-radius:24px 24px 0 0;padding:14px;width:100%;max-width:440px}
+#bodySheet h3{margin:0 0 8px;color:var(--t3);font-size:15px}.brow{margin:0 0 8px}.brow b{display:block;font-size:12px;color:#8a6e60;margin-bottom:3px}
+.brow button{border:2px solid var(--tl);background:#fff;border-radius:999px;padding:5px 9px;margin:2px;font-size:12px;color:#6b4c40}.brow button.on{background:var(--t1);border-color:var(--t3);color:var(--t3);font-weight:800}
+#resChar img{animation:bob 2.4s ease-in-out infinite}@keyframes bob{50%{transform:translateY(-5px) rotate(2deg)}}
+#bubble{border-radius:26px!important;border-width:3px!important;font-weight:900}
+.card,#result{border-radius:24px!important;border:2px solid var(--t1)}
+.card h3{color:var(--t3)!important}
+#tabs button.on i{animation:pop .45s}#tabs i{transition:transform .2s}
+#ring{transition:transform .15s}#ring:active{transform:scale(.94)}
 </style></head><body>
 <div class="app">
  <section class="scr" id="pick" hidden>
@@ -129,8 +149,15 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
    <div id="chips"></div><p id="why"></p>
    <div id="teach">맞았나요? <button id="yes" type="button">맞아요 👍</button><button id="no" type="button">아니에요</button></div>
    <div id="teachPick" hidden></div>
+   <div class="resbtn"><button id="cardBtn" type="button">📸 마음카드 저장</button><button id="replyBtn" type="button">🔊 대답해주기</button></div>
   </div>
   <div id="tipbox" class="card" hidden><h3 id="tiptitle"></h3><div id="recs" hidden></div><ul id="tips"></ul></div>
+ </div>
+ <div class="tab" id="t_talk" hidden>
+  <div class="card"><h3>💬 우리 아이에게 말 걸기</h3><div id="talkGrid"></div></div>
+  <div class="card"><h3>🎙️ 내 목소리 → 동물 소리</h3><div class="vrow"><button id="vtp" type="button">🎙️ 3초 말하기</button><span id="vtpMsg">말한 만큼 동물 소리로!</span></div></div>
+  <div class="card"><h3>👀 몸짓으로 마음 읽기</h3><button id="bodyBtn" class="pill" type="button">꼬리·귀·눈 골라보기 🐾</button></div>
+  <p class="fun">소리·몸짓 해석은 재미로 보는 추정이에요 💕</p>
  </div>
  <div class="tab" id="t_care" hidden>
   <div id="trait" class="card" hidden><h3 id="traitTitle"></h3><ul id="traitList"></ul></div>
@@ -144,9 +171,10 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
   <p id="bakMsg"></p><h2>🐾 마음 기록</h2><ul id="log"></ul><p id="logEmpty">아직 기록이 없어용. 위 친구를 눌러 소리를 들려줘용!</p>
  </div>
   <p class="foot">재미로 보는 추정이에요. 아파 보이면 꼭 동물병원에 물어봐 주세요.<br>소리는 이 기기 안에서만 듣고, 저장하거나 밖으로 보내지 않아요.</p>
-   <nav id="tabs"><button data-t="listen" class="on" type="button"><i>🎤</i>듣기</button><button data-t="care" type="button"><i>📒</i>기록·비서</button><button data-t="log" type="button"><i>🐾</i>마음일기</button></nav>
+   <nav id="tabs"><button data-t="listen" class="on" type="button"><i>🎤</i>듣기</button><button data-t="talk" type="button"><i>💬</i>말걸기</button><button data-t="care" type="button"><i>📒</i>기록</button><button data-t="log" type="button"><i>🐾</i>마음일기</button></nav>
  </section>
 </div>
+<div id="bodySheet" hidden><div class="sheet"><h3>👀 지금 우리 아이는?</h3><div id="bodyRows"></div><div class="resbtn"><button id="bodyOk" type="button">마음 보기 ✨</button><button id="bodyX" type="button">닫기</button></div></div></div>
 <div id="profSheet" hidden><div class="sheet">
  <h3 id="profTitle"></h3>
  <label>이름</label><input id="fName" maxlength="12" autocomplete="off" placeholder="예: 나비">
@@ -158,7 +186,7 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
  <small>적은 정보는 이 기기에만 저장돼요. 팁을 아이에게 맞추는 데만 써요.</small>
 </div></div>
 <script src="lib/tf-core.min.js"></script><script src="lib/tf-backend-cpu.min.js"></script><script src="lib/tf-tflite.min.js"></script>
-<script src="pets.js"></script><script src="catalog.js"></script><script src="app.js"></script>
+<script src="pets.js"></script><script src="catalog.js"></script><script src="app.js"></script><script src="talk.js"></script>
 <script>/* 그림 복사·저장·소스 보기 막기 (완전한 차단은 아님) */
 addEventListener('contextmenu',e=>{if(!/INPUT|TEXTAREA/.test(e.target.tagName))e.preventDefault()});addEventListener('dragstart',e=>e.preventDefault());
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(e.key==='F12'||((e.ctrlKey||e.metaKey)&&(['u','s','p'].includes(k)||(e.shiftKey&&['i','j','c','k'].includes(k)))))e.preventDefault()});</script>

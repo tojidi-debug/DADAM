@@ -250,7 +250,7 @@ addEventListener('DOMContentLoaded',()=>{
  $('back').onclick=()=>{if(rec?.state==='recording')rec.stop();show('pick')};$('profBtn').onclick=openProf;
  $('profSave').onclick=saveProf;$('profClose').onclick=()=>$('profSheet').hidden=true;$('profSheet').onclick=e=>{if(e.target.id==='profSheet')$('profSheet').hidden=true};
  $('ring').onclick=toggleRec;
- for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('on',x===b);for(const t of document.querySelectorAll('.tab'))t.hidden=t.id!=='t_'+b.dataset.t;scrollTo(0,0)};
+ for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('on',x===b);for(const t of document.querySelectorAll('.tab'))t.hidden=t.id!=='t_'+b.dataset.t;if(b.dataset.t==='talk')renderTalk();scrollTo(0,0)};
  $('fileBtn').onclick=()=>$('file').click();$('file').onchange=e=>{const f=e.target.files[0];if(f){$('result').hidden=true;$('tipbox').hidden=true;say('파일 소리를 듣는 중…');analyzeBlob(f)}e.target.value=''};
  $('yes').onclick=()=>{if(last)teach(last.st)};
  $('no').onclick=()=>{const tp=$('teachPick');tp.textContent='';for(const s of STATES){const b=document.createElement('button');b.type='button';b.innerHTML=PIC(pet,stList(s)[0][0])+'<span>'+NAME[s]+'</span>';b.onclick=()=>teach(s);tp.append(b)}tp.hidden=false};
