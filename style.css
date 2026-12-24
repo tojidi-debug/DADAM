@@ -885,3 +885,5 @@ section.media .introvid{position:absolute;inset:0;width:100%;height:100%;object-
 section.media .viewerbox:has(.introvid) .viewerempty{visibility:hidden}
 .capbox{background:linear-gradient(180deg,#fff0 0%,#ffffffcc 35%,#ffffffee 100%)!important}
 .capline{color:#3a2a20!important}.capline b{color:#c25a2a!important}.capline.live{color:#8a7a70!important}
+section.media .introplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:54px;height:54px;border-radius:50%;border:0;background:#ac4c37e6;color:#fff;font-size:20px;padding:0 0 0 4px;box-shadow:0 3px 12px #0003;cursor:pointer}
+section.media .introplay:hover{background:#c25a2a}

@@ -2015,13 +2015,15 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.body.classList.add('isapp');
  if(/[?&]install=1/.test(location.search))setTimeout(()=>{try{show('download')}catch{}},600)})();
 
-/* ---------- 64. 바로보기 첫 화면: 아무것도 누르지 않았으면 소개 영상(15초)을 한 번 재생 → 끝나면 마스코트 화면 ---------- */
+/* ---------- 64. 바로보기 첫 화면: 소개 영상 첫 장면 + ▶ — 누르면 한 번 재생 → 끝나면 마스코트 화면 ---------- */
 (()=>{for(const sec of document.querySelectorAll('section.media')){const box=sec.querySelector('.viewerbox');if(!box)continue;
  const busy=()=>!!box.querySelector('canvas,webview,iframe,video:not(.introvid)');
- const drop=()=>box.querySelectorAll('.introvid').forEach(v=>{v.pause();v.remove()});
+ const drop=()=>{box.querySelectorAll('.introvid').forEach(v=>{v.pause();v.remove()});box.querySelector('.introplay')?.remove()};
  const play=()=>{if(sec.hidden||busy()||box.querySelector('.introvid'))return;
-  const v=document.createElement('video');v.className='introvid';v.src='img/intro.mp4';v.muted=true;v.autoplay=true;v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소리 켜기/끄기';
-  v.onclick=()=>{v.muted=!v.muted};v.onended=v.onerror=drop;box.prepend(v);v.play().catch(drop)};
+  const v=document.createElement('video');v.className='introvid';v.src='img/intro.mp4';v.poster='img/intro.jpg';v.preload='none';v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소개 영상 재생';
+  const pb=document.createElement('button');pb.type='button';pb.className='introplay';pb.textContent='▶';pb.title='소개 영상 재생';
+  const go=()=>{pb.remove();v.play().catch(drop)};pb.onclick=go;v.onclick=()=>{if(v.paused&&!v.currentTime)go()};
+  v.onended=v.onerror=drop;box.prepend(v,pb)};
  new MutationObserver(()=>{if(sec.hidden)drop();else play()}).observe(sec,{attributes:true,attributeFilter:['hidden']});
  new MutationObserver(()=>{if(busy())drop()}).observe(box,{childList:true,subtree:true});
  if(!sec.hidden)setTimeout(play,500)}})();
