@@ -934,7 +934,7 @@ function drawWave(cv){ // 영상 없이 잔잔한 물결만: 소리 크기를 �
  const step=()=>{radioRaf=requestAnimationFrame(step);
   let rms=0;if(radioAna&&radioEl&&!radioEl.paused){radioAna.getByteTimeDomainData(d);for(let i=0;i<d.length;i++){const v=(d[i]-128)/128;rms+=v*v}rms=Math.sqrt(rms/d.length)}else if(radioEl&&!radioEl.paused)rms=.08;
   lv+=(Math.min(1,rms*4)-lv)*.03;ph+=.012; // 천천히 따라가고 천천히 흐른다
-  g.globalAlpha=1;g.fillStyle='#16100c';g.fillRect(0,0,W,H);
+  g.globalAlpha=1;g.fillStyle='#ffffff';g.fillRect(0,0,W,H);
   al+=((cv.parentElement?.querySelector('.capline')?.3:1)-al)*.03;g.globalAlpha=al; // 자막이 나오면 물결은 뒤에서 연하게
   for(const [f,a,c,w] of waves){g.strokeStyle=c;g.lineWidth=w;g.beginPath();
    for(let x=0;x<=W;x+=6){const t=x/W, env=Math.sin(Math.PI*t), y=H/2+Math.sin(t*Math.PI*2*f+ph*(1+f*.3))*H*.18*a*(.25+lv)*env;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}
@@ -1342,7 +1342,7 @@ function mediaPause(sec,play){
  const w=sec.querySelector('webview');if(w)w.executeJavaScript(`document.querySelectorAll('video,audio').forEach(m=>{${play?'m.play()':'m.pause()'}})`).catch(()=>{});
 }
 setInterval(()=>{for(const sec of document.querySelectorAll('section.media')){
- const box=sec.querySelector('.viewerbox'), has=!!box.querySelector('canvas,webview,iframe,video');let c=box.querySelector('.vctl');
+ const box=sec.querySelector('.viewerbox'), has=!!box.querySelector('canvas,webview,iframe,video:not(.introvid)');let c=box.querySelector('.vctl');
  if(!has){c?.remove();continue}
  if(!c){c=make('div',undefined,'vctl');for(const [t,ti,fn] of [['❚❚','멈춤',()=>mediaPause(sec,false)],['▶','재생',()=>mediaPause(sec,true)],['■','정지',()=>sec.querySelector('.vStop').click()]]){const b=make('button',t);b.type='button';b.title=ti;b.onclick=e=>{e.stopPropagation();fn()};c.append(b)}box.append(c)}
  if(sec.id==='radio'&&radioEl){c.children[0].classList.toggle('on',!radioEl.paused);c.children[1].classList.toggle('on',radioEl.paused)}

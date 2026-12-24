@@ -878,3 +878,10 @@ section.media .viewerempty::before{content:'';display:block;width:64px;height:64
 .dlver.soon::after{content:'';display:inline-block;width:16px;height:16px;margin-left:4px;vertical-align:-3px;background:url(img/mascot_circle.png) center/contain no-repeat}
 /* 바로보기 화면 너비를 헤더와 같게(1200) — 넓은 화면에서 지나치게 커지지 않고 플로팅 메뉴와 겹치지 않음 */
 @media (min-width:1361px){main:has(> section.media:not([hidden])){padding-left:max(32px,calc((100% - 1200px)/2))!important;padding-right:max(32px,calc((100% - 1200px)/2))!important}}
+/* 바로보기 화면: 검은색 대신 흰색 바탕 + 첫 화면 소개 영상 */
+section.media .viewerbox{background:#fff!important;border:1px solid #eadfd6}
+section.media .viewerempty{color:#8a7a70}
+section.media .introvid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3;cursor:pointer}
+section.media .viewerbox:has(.introvid) .viewerempty{visibility:hidden}
+.capbox{background:linear-gradient(180deg,#fff0 0%,#ffffffcc 35%,#ffffffee 100%)!important}
+.capline{color:#3a2a20!important}.capline b{color:#c25a2a!important}.capline.live{color:#8a7a70!important}

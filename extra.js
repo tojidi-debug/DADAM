@@ -2004,7 +2004,7 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
 /* ---------- 61. 떠 있는 막대 위치: 상단 메뉴의 마지막 버튼(다운로드) 바로 오른쪽, 같은 높이에서 시작 (휴대폰은 아래쪽) ---------- */
 (()=>{const place=()=>{const d=$('sideDock');if(!d)return;if(innerWidth<=640){d.style.left=d.style.top='';return}
   const btns=[...document.querySelectorAll('.topnav button')].filter(b=>b.offsetParent);const last=btns[btns.length-1];if(!last)return;
-  const r=last.getBoundingClientRect(),w=d.offsetWidth||44;let x=r.right+10;if(x+w>innerWidth-4)x=innerWidth-w-6;d.style.left=x+'px';d.style.right='auto';d.style.top=Math.max(6,r.top-5)+'px'};
+  const r=last.getBoundingClientRect(),w=d.offsetWidth||44;if(innerWidth>=1265){const hh=document.querySelector('header')?.offsetHeight||72;d.style.left=(innerWidth-w-12)+'px';d.style.right='auto';d.style.top=(hh+12)+'px';return} /* 넓은 화면: 헤더 아래 맨 오른쪽 끝 */let x=r.right+10;if(x+w>innerWidth-4)x=innerWidth-w-6;d.style.left=x+'px';d.style.right='auto';d.style.top=Math.max(6,r.top-5)+'px'};
  addEventListener('resize',place);setInterval(place,1500);setTimeout(place,300);})();
 
 /* ---------- 62. 맨 위로(↑) 동그란 버튼을 떠 있는 막대 맨 아래로 (스크롤하면 나타남) ---------- */
@@ -2014,3 +2014,14 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
 (()=>{if(location.hostname==='tojidi-debug.github.io'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
  if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.body.classList.add('isapp');
  if(/[?&]install=1/.test(location.search))setTimeout(()=>{try{show('download')}catch{}},600)})();
+
+/* ---------- 64. 바로보기 첫 화면: 아무것도 누르지 않았으면 소개 영상(15초)을 한 번 재생 → 끝나면 마스코트 화면 ---------- */
+(()=>{for(const sec of document.querySelectorAll('section.media')){const box=sec.querySelector('.viewerbox');if(!box)continue;
+ const busy=()=>!!box.querySelector('canvas,webview,iframe,video:not(.introvid)');
+ const drop=()=>box.querySelectorAll('.introvid').forEach(v=>{v.pause();v.remove()});
+ const play=()=>{if(sec.hidden||busy()||box.querySelector('.introvid'))return;
+  const v=document.createElement('video');v.className='introvid';v.src='img/intro.mp4';v.muted=true;v.autoplay=true;v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소리 켜기/끄기';
+  v.onclick=()=>{v.muted=!v.muted};v.onended=v.onerror=drop;box.prepend(v);v.play().catch(drop)};
+ new MutationObserver(()=>{if(sec.hidden)drop();else play()}).observe(sec,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(busy())drop()}).observe(box,{childList:true,subtree:true});
+ if(!sec.hidden)setTimeout(play,500)}})();
