@@ -1000,7 +1000,10 @@ function replaceAllDialog(){
  rec.classList.add('docked');memo.classList.add('docked');
  // 상단 메뉴가 길어져, 아이콘은 오른쪽 가장자리(상단 메뉴 바로 아래)에 떠 있는 세로 막대로 둔다
  let dock=$('sideDock');if(!dock){dock=make('div',undefined,'sidedock');dock.id='sideDock';document.body.append(dock)}
- const place=()=>{if(q.parentElement!==dock)dock.prepend(q);pos()};
+ if(!dock.querySelector('.dkhome')){const nb=(t,ti,c,v)=>{const b=make('button',t,'dkbtn '+c);b.type='button';b.title=ti;b.onclick=()=>show(v);return b};
+  const top=make('div',undefined,'dktop');top.append(nb('🏠','처음 화면 (녹음 및 변환)','dkhome','home'),nb('⚙','관리','dkadmin','admin'));dock.prepend(top);
+  $('nav-admin').classList.add('navgone')} // 관리는 상단 메뉴 대신 떠 있는 막대에서
+ const place=()=>{if(q.parentElement!==dock){const t=dock.querySelector('.dktop');t?t.after(q):dock.prepend(q)}pos()};
  const pos=()=>{for(const [fl,t] of [[rec,tR],[memo,tM]]){const r=t.getBoundingClientRect();fl.style.top=Math.max(8,r.top)+'px';fl.style.right=Math.max(8,innerWidth-r.left+8)+'px'}};
  new MutationObserver(place).observe($('review'),{attributes:true,attributeFilter:['hidden']});
  addEventListener('resize',pos);addEventListener('scroll',pos,{passive:true});
