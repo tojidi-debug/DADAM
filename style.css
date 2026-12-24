@@ -887,3 +887,9 @@ section.media .viewerbox:has(.introvid) .viewerempty{visibility:hidden}
 .capline{color:#3a2a20!important}.capline b{color:#c25a2a!important}.capline.live{color:#8a7a70!important}
 section.media .introplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:54px;height:54px;border-radius:50%;border:0;background:#ac4c37e6;color:#fff;font-size:20px;padding:0 0 0 4px;box-shadow:0 3px 12px #0003;cursor:pointer}
 section.media .introplay:hover{background:#c25a2a}
+/* 마이크 마스코트로 작업 상태 구분: 대기(연하게·멈춤) / 작업 중(선명하게·통통 + 「작업 중…」) */
+#liveCard .live:empty{position:relative;min-height:150px;background-position:center 40%!important;filter:grayscale(.7);opacity:.6;transition:filter .3s,opacity .3s}
+#liveCard .live:empty::after{content:'대기 중';position:absolute;left:0;right:0;top:calc(40% + 34px);text-align:center;font-size:11px;color:#a99b90}
+body.dadamWork #liveCard .live:empty{filter:none;opacity:1;animation:dmBob .9s ease-in-out infinite}
+body.dadamWork #liveCard .live:empty::after{content:'작업 중…';color:#c25a2a;font-weight:600}
+@keyframes dmBob{0%,100%{background-position:center 40%}50%{background-position:center 34%}}

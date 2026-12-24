@@ -1181,7 +1181,7 @@ for(const sec of document.querySelectorAll('section.media')){
 }
 // 작은 막대 미터(세로 막대): 녹음 중이면 소리 크기를 부드럽게 따라가고, 처리 중이면 천천히 일렁인다
 (()=>{const N=22, lv=new Float32Array(N);let ph=0;const d=new Uint8Array(64);const draw=()=>{requestAnimationFrame(draw);
- const recOn=rec&&rec.state==='recording', busy=!!(saving||audioBusy||pendingJobs.length);if(analyser&&recOn)analyser.getByteFrequencyData(d);ph+=.03;
+ const recOn=rec&&rec.state==='recording', busy=!!(saving||audioBusy||pendingJobs.length);document.body.classList.toggle('dadamWork',!!(recOn||busy));if(analyser&&recOn)analyser.getByteFrequencyData(d);ph+=.03;
  for(let i=0;i<N;i++){const target=recOn&&analyser?d[2+i*2]/255:busy?(.25+.2*Math.sin(ph+i*.5)):.05;lv[i]+=(target-lv[i])*.12}
  for(const cv of document.querySelectorAll('section.media:not([hidden]) .mwave')){const g=cv.getContext('2d'),W=cv.width,H=cv.height,w=W/N;g.clearRect(0,0,W,H);
   for(let i=0;i<N;i++){const h=Math.max(3,lv[i]*H*.95);g.fillStyle=recOn?'#e5a48a':'#efcfbf';const x=i*w+w*.25;g.beginPath();g.roundRect?g.roundRect(x,(H-h)/2,w*.5,h,2):g.rect(x,(H-h)/2,w*.5,h);g.fill()}}};draw()})();
