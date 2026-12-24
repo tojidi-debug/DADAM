@@ -2000,3 +2000,12 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  document.addEventListener('keydown',e=>{const k=(e.key||'').toLowerCase(),c=e.ctrlKey||e.metaKey;
   if(k==='f12'||(c&&k==='u')||(c&&k==='s'&&!e.shiftKey)||(c&&e.shiftKey&&['i','j','c','k'].includes(k))||(e.metaKey&&e.altKey&&['i','j','c','u'].includes(k))){e.preventDefault();e.stopPropagation()}},true);
 })();
+
+/* ---------- 61. 떠 있는 막대 위치: 상단 메뉴의 마지막 버튼(다운로드) 바로 오른쪽, 같은 높이에서 시작 (휴대폰은 아래쪽) ---------- */
+(()=>{const place=()=>{const d=$('sideDock');if(!d)return;if(innerWidth<=640){d.style.left=d.style.top='';return}
+  const btns=[...document.querySelectorAll('.topnav button')].filter(b=>b.offsetParent);const last=btns[btns.length-1];if(!last)return;
+  const r=last.getBoundingClientRect(),w=d.offsetWidth||44;let x=r.right+10;if(x+w>innerWidth-4)x=innerWidth-w-6;d.style.left=x+'px';d.style.right='auto';d.style.top=Math.max(6,r.top-5)+'px'};
+ addEventListener('resize',place);setInterval(place,1500);setTimeout(place,300);})();
+
+/* ---------- 62. 맨 위로(↑) 동그란 버튼을 떠 있는 막대 맨 아래로 (스크롤하면 나타남) ---------- */
+(()=>{const mv=()=>{const d=$('sideDock'),t=document.querySelector('.totop');if(!d||!t)return;if(d.lastElementChild!==t)d.append(t);t.classList.add('indock')};setTimeout(mv,400);setInterval(mv,2000)})();

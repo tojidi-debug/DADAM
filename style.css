@@ -866,3 +866,7 @@ a.fbrand,a.fbrand:hover,a.fbrand:visited,a.fbrand:active{text-decoration:none;co
 .sidedock .dkhome{background:#fbe9e1;border-color:#f0cdbf}.sidedock .dkadmin{background:#eef1f3;border-color:#d8dee3}
 .topnav .navgone{display:none!important}
 @media (max-width:640px){.sidedock .dktop{flex-direction:row;padding:0 6px 0 0;border-bottom:0;border-right:1px solid #eee3da}}
+/* 상단 메뉴와 아래 내용의 오른쪽 끝을 맞추고, 그 바깥 여백에 떠 있는 막대 */
+@media (min-width:641px) and (max-width:1360px){header{padding-right:62px!important}}
+.sidedock .totop.indock{position:static!important;width:30px;height:30px;border-radius:50%!important;margin-top:2px;font-size:15px;box-shadow:none;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.sidedock .totop.indock[hidden]{display:inline-flex!important}
