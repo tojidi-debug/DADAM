@@ -860,3 +860,4 @@ section.media.recmode .liveSlot #liveCard .live{max-height:max(160px,calc(100vh 
 .sidedock .da2{margin:0}
 @media (min-width:641px) and (max-width:1360px){main,main:has(> section.media:not([hidden])){padding-right:62px!important}}
 .dlspec{font-size:11px;font-weight:400;color:#9a9a9a;margin-left:4px;white-space:nowrap}
+a.fbrand,a.fbrand:hover,a.fbrand:visited,a.fbrand:active{text-decoration:none;color:transparent;cursor:pointer;outline:none}
