@@ -18,6 +18,7 @@ function fileExtension(type){return type.includes('mp4')?'m4a':type.includes('og
 async function save(p=current){if(!p||!db)return;const {blob,...rest}=p;await store('projects','put',rest)}
 async function history(){ // 한 줄 목록: 종류 · 제목 · 날짜/길이/크기 · 열기/수정/삭제
  let projects=await store('projects','getAll');projects.sort((a,b)=>b.created.localeCompare(a.created));const node=$('history');node.replaceChildren();
+ node.classList.toggle('hempty',!projects.length);
  if(!projects.length){node.textContent='아직 저장된 회의가 없습니다.';return}
  const busy=()=>audioBusy||saving||(rec&&rec.state!=='inactive');
  const KIND={radio:['라디오','k-radio'],youtube:['유튜브','k-yt'],webinar:['웹세미나','k-web']};
