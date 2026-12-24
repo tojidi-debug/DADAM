@@ -1981,25 +1981,7 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  const lv=$('live');if(lv){let stick=true;lv.addEventListener('scroll',()=>{stick=lv.scrollHeight-lv.scrollTop-lv.clientHeight<60});new MutationObserver(()=>{if(stick&&document.querySelector('section.media.recmode'))lv.scrollTop=lv.scrollHeight}).observe(lv,{childList:true,subtree:true,characterData:true})}
 })();
 
-/* ---------- 59. 다운로드: 버전별 PC판 zip (GitHub 파일 한도 때문에 조각으로 올려 두고, 받을 때 브라우저에서 이어 붙인다) ----------
-   새 기능이 들어간 버전만 여기에 한 줄씩 추가한다 (단순 오류 수정은 같은 버전 파일을 바꾼다) */
-const DL_APP=[{v:'준비 중',d:'',t:'안드로이드 앱 제작 예정 (지금은 웹판 홈 화면 추가)',dir:''}];
-const DL_VERS=[
- {v:'v0.4.6',d:'2026-12-24',t:'TV 화면 바로보기 및 스크립트 추가',dir:'dl/v0.4.6/'},
- {v:'v0.1',d:'2026-12-20 이전',t:'공개 · 최초 아이디어 구현',dir:''}];
-(()=>{const box=$('dlVers');if(!box)return;box.textContent='';
- const ab=$('dlAppVers');if(ab){ab.textContent='';for(const x of DL_APP){const r=make('div',undefined,'dlv');r.append(make('span',x.v,'dlvv'),make('span',x.d||'—','dlvd'),make('span',x.t,'dlvt'),make('span','다운로드 없음','dlvn'));ab.append(r)}}
- for(const x of DL_VERS){const r=make('div',undefined,'dlv');r.append(make('span',x.v,'dlvv'),make('span',x.d,'dlvd'),make('span',x.t,'dlvt'));
-  if(x.dir){const a=make('a','⬇ zip 받기','dlva');a.href='#';a.onclick=e=>{e.preventDefault();dlZip(x)};r.append(a)}else r.append(make('span','다운로드 없음','dlvn'));box.append(r)}
- const btn=$('dlPc');if(btn)btn.onclick=()=>dlZip(DL_VERS.find(x=>x.dir));
- async function dlZip(x){const pr=$('dlProg');pr.hidden=false;
-  try{const m=await (await fetch(x.dir+'manifest.json',{cache:'no-cache'})).json();const bufs=[];let got=0;
-   for(const [i,n] of m.parts.entries()){const r=await fetch(x.dir+n);if(!r.ok)throw new Error('조각 '+(i+1)+' 응답 '+r.status);const rd=r.body.getReader();
-    for(;;){const {done,value}=await rd.read();if(done)break;bufs.push(value);got+=value.length;pr.textContent=x.v+' 받는 중… '+Math.round(got/m.size*100)+'% ('+(got/1048576).toFixed(0)+' / '+(m.size/1048576).toFixed(0)+'MB)'}}
-   if(got!==m.size)throw new Error('크기가 맞지 않습니다');
-   const blob=new Blob(bufs,{type:'application/zip'});pr.textContent='확인 중…';
-   if(crypto.subtle&&m.sha256){const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');if(h!==m.sha256)throw new Error('파일 검증 실패 (다시 받아 주세요)')}
-   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=m.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-   pr.textContent=m.name+' 저장 완료 ('+(m.size/1048576).toFixed(0)+'MB) · 압축을 풀고 DADAM_Note_Setup 파일을 실행하세요.'}
-  catch(e){pr.textContent='받기 실패: '+e.message}}
-})();
+/* ---------- 59. 다운로드: 내용은 dl.js (웹판 다운로드 페이지·download.html 공용). PC판은 웹의 다운로드 페이지를 그대로 띄운다 ---------- */
+(()=>{if(location.protocol!=='app:')return;const c=document.querySelector('#download .dlcard');if(!c)return;
+ c.classList.add('dlapp');c.textContent='';const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src','https://tojidi-debug.github.io/DADAM/download.html');w.style.cssText='width:100%;height:calc(100vh - 150px);min-height:520px;border:0';
+ const note=make('p','웹판의 다운로드 페이지를 그대로 보여 줍니다. 새 버전이 나오면 여기서 바로 받을 수 있습니다.','dlnote');c.append(note,w)})();
