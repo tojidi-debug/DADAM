@@ -1,4 +1,4 @@
-(()=>{const $=id=>document.getElementById(id);const make=(t,x,c)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;if(c)e.className=c;return e};
+(()=>{const BASE=location.hostname==='tojidi-debug.github.io'?'':'https://tojidi-debug.github.io/DADAM/';const $=id=>document.getElementById(id);const make=(t,x,c)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;if(c)e.className=c;return e};
 /* 다담노트 다운로드 목록 (웹판 다운로드 화면 · download.html 공용) — 버전별 PC판 zip (GitHub 파일 한도 때문에 조각으로 올려 두고, 받을 때 브라우저에서 이어 붙인다) ----------
    새 기능이 들어간 버전만 여기에 한 줄씩 추가한다 (단순 오류 수정은 같은 버전 파일을 바꾼다) */
 const DL_APP=[{v:'준비 중',d:'',t:'안드로이드 앱 제작 예정 (지금은 웹판 홈 화면 추가)',dir:''}];
@@ -11,8 +11,8 @@ const DL_VERS=[
   if(x.dir){const a=make('a','⬇ zip 받기','dlva');a.href='#';a.onclick=e=>{e.preventDefault();dlZip(x)};r.append(a)}else r.append(make('span','다운로드 없음','dlvn'));box.append(r)}
  const btn=$('dlPc');if(btn)btn.onclick=()=>dlZip(DL_VERS.find(x=>x.dir));
  async function dlZip(x){const pr=$('dlProg');pr.hidden=false;
-  try{const m=await (await fetch(x.dir+'manifest.json',{cache:'no-cache'})).json();const bufs=[];let got=0;
-   for(const [i,n] of m.parts.entries()){const r=await fetch(x.dir+n);if(!r.ok)throw new Error('조각 '+(i+1)+' 응답 '+r.status);const rd=r.body.getReader();
+  try{const m=await (await fetch(BASE+x.dir+'manifest.json',{cache:'no-cache'})).json();const bufs=[];let got=0;
+   for(const [i,n] of m.parts.entries()){const r=await fetch(BASE+x.dir+n);if(!r.ok)throw new Error('조각 '+(i+1)+' 응답 '+r.status);const rd=r.body.getReader();
     for(;;){const {done,value}=await rd.read();if(done)break;bufs.push(value);got+=value.length;pr.textContent=x.v+' 받는 중… '+Math.round(got/m.size*100)+'% ('+(got/1048576).toFixed(0)+' / '+(m.size/1048576).toFixed(0)+'MB)'}}
    if(got!==m.size)throw new Error('크기가 맞지 않습니다');
    const blob=new Blob(bufs,{type:'application/zip'});pr.textContent='확인 중…';

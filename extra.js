@@ -998,8 +998,10 @@ function replaceAllDialog(){
  const tR=rec.querySelector('.frtab'),tM=memo.querySelector('.fmtab');
  const q=make('span',undefined,'qicons');tR.title='최근 사용';tM.title='메모';q.append(tR,tM);
  rec.classList.add('docked');memo.classList.add('docked');
- const place=()=>{const rv=!$('review').hidden;if(rv)$('saveFile').after(q);else $('nav-admin').after(q);pos()};
- const pos=()=>{for(const [fl,t] of [[rec,tR],[memo,tM]]){const r=t.getBoundingClientRect();fl.style.top=(r.bottom+6)+'px';fl.style.right=Math.max(8,innerWidth-r.right)+'px'}};
+ // 상단 메뉴가 길어져, 아이콘은 오른쪽 가장자리(상단 메뉴 바로 아래)에 떠 있는 세로 막대로 둔다
+ let dock=$('sideDock');if(!dock){dock=make('div',undefined,'sidedock');dock.id='sideDock';document.body.append(dock)}
+ const place=()=>{if(q.parentElement!==dock)dock.prepend(q);pos()};
+ const pos=()=>{for(const [fl,t] of [[rec,tR],[memo,tM]]){const r=t.getBoundingClientRect();fl.style.top=Math.max(8,r.top)+'px';fl.style.right=Math.max(8,innerWidth-r.left+8)+'px'}};
  new MutationObserver(place).observe($('review'),{attributes:true,attributeFilter:['hidden']});
  addEventListener('resize',pos);addEventListener('scroll',pos,{passive:true});
  for(const [fl,t] of [[rec,tR],[memo,tM]])t.addEventListener('click',()=>{pos();(fl===rec?memo:rec).classList.add('collapsed')},true);
@@ -1207,7 +1209,7 @@ for(const sec of document.querySelectorAll('section.media')){
   const owner=String(window.DADAM_CONTACT||'').trim().toLowerCase();
   if(!em||!owner||em!==owner||$('da2Link'))return;
   const a=document.createElement('a');a.id='da2Link';a.className='da2';a.href='https://tojidi-debug.github.io/DADAM2';a.target='_blank';a.rel='noopener';a.textContent='DA2';a.title='DADAM2 열기 (새 탭)';
-  $('nav-admin').after(a);
+  ($('sideDock')||$('nav-admin').parentElement).append(a);
  };
  add();setInterval(add,3000); // 로그인 직후에도 나타나게
 })();
@@ -1981,7 +1983,17 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  const lv=$('live');if(lv){let stick=true;lv.addEventListener('scroll',()=>{stick=lv.scrollHeight-lv.scrollTop-lv.clientHeight<60});new MutationObserver(()=>{if(stick&&document.querySelector('section.media.recmode'))lv.scrollTop=lv.scrollHeight}).observe(lv,{childList:true,subtree:true,characterData:true})}
 })();
 
-/* ---------- 59. 다운로드: 내용은 dl.js (웹판 다운로드 페이지·download.html 공용). PC판은 웹의 다운로드 페이지를 그대로 띄운다 ---------- */
-(()=>{if(location.protocol!=='app:')return;const c=document.querySelector('#download .dlcard');if(!c)return;
- c.classList.add('dlapp');c.textContent='';const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src','https://tojidi-debug.github.io/DADAM/download.html');w.style.cssText='width:100%;height:calc(100vh - 150px);min-height:520px;border:0';
- const note=make('p','웹판의 다운로드 페이지를 그대로 보여 줍니다. 새 버전이 나오면 여기서 바로 받을 수 있습니다.','dlnote');c.append(note,w)})();
+/* ---------- 59. 다운로드: 내용은 dl.js (웹판 다운로드 화면·download.html·PC판 공용) ---------- */
+(()=>{if(location.protocol!=='app:')return; // PC판: 웹의 다운로드 페이지(download.html) 내용을 불러와 그대로 표시하고, 최신 dl.js로 버전 목록을 그린다 (인터넷이 없으면 설치본 내용 그대로)
+ const W='https://tojidi-debug.github.io/DADAM/',t=Math.floor(Date.now()/600000);
+ const load=async()=>{try{const h=await (await fetch(W+'download.html?t='+t,{cache:'no-cache'})).text();const d=new DOMParser().parseFromString(h,'text/html').querySelector('.dlcard');const c=document.querySelector('#download .dlcard');if(d&&c){c.innerHTML=d.innerHTML;c.querySelectorAll('a[href^="./"]').forEach(a=>a.href=W+a.getAttribute('href').slice(2))}}catch(e){}
+  const sc=document.createElement('script');sc.src=W+'dl.js?t='+t;document.body.append(sc)};
+ let done=false;const go=()=>{if(done||$('download').hidden)return;done=true;load()};new MutationObserver(go).observe($('download'),{attributes:true,attributeFilter:['hidden']})})();
+
+/* ---------- 60. 소스 보기 막기 (웹·PC·앱 공통): 오른쪽 클릭 메뉴, F12·Ctrl+U·Ctrl+Shift+I/J/C·Ctrl+S 막기
+   ※ 웹 브라우저는 구조상 완전히 숨길 수 없어 '쉽게 보지 못하게' 하는 수준. 글자 입력칸에서는 오른쪽 클릭(붙여넣기 등) 허용 ---------- */
+(()=>{const typing=t=>t&&(t.closest?.('input,textarea,[contenteditable="true"],select'));
+ document.addEventListener('contextmenu',e=>{if(!typing(e.target))e.preventDefault()},true);
+ document.addEventListener('keydown',e=>{const k=(e.key||'').toLowerCase(),c=e.ctrlKey||e.metaKey;
+  if(k==='f12'||(c&&k==='u')||(c&&k==='s'&&!e.shiftKey)||(c&&e.shiftKey&&['i','j','c','k'].includes(k))||(e.metaKey&&e.altKey&&['i','j','c','u'].includes(k))){e.preventDefault();e.stopPropagation()}},true);
+})();
