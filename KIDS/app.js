@@ -31,7 +31,7 @@ function start(){for(const p of ['cat','dog','bird'])$('pick_'+p).innerHTML=PIC(
 function enter(p){pet=p;LS.set('pet',p);document.body.dataset.pet=p;
  $('bigChar').innerHTML=PIC(p,SET().listen);hello();$('result').hidden=true;$('tipbox').hidden=true;renderDiary();renderToday();renderLog();renderTrait();show('main');loadModel();
  if(!prof().name)setTimeout(openProf,300)}
-function hello(){const n=prof().name,a=ageText();
+function hello(){$('petLogo').src='img/logo_'+pet+'.webp';$('petTitle').textContent=PETS[pet].name+' 집사용';const n=prof().name,a=ageText();
  $('hello').innerHTML=n?`안녕, <b>${esc(J(n,'아','야'))}</b>! 오늘 기분은 어때?${a?` <small>${a}</small>`:''}`:`우리 ${PETS[pet].name} 소리를 들려주세요`;say('눌러서 들려주세요')}
 function say(t){$('hint').textContent=t}
 

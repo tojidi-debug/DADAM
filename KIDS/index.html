@@ -81,10 +81,13 @@ h2{font-size:14px;margin:14px 0 6px}
 #bakMsg{font-size:11px;color:#3e7d22;text-align:center;margin:4px 0 0;min-height:0}.tools{flex-wrap:wrap}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}input,textarea{-webkit-user-select:text;user-select:text}
 img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-events:none}
+.mainlogo{display:block;width:120px;margin:14px auto 0;border-radius:24px}
+#brand{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px}#brand img{width:40px;height:40px;border-radius:11px;object-fit:cover}#brand b{font-size:16px;color:#6b2f2a;white-space:nowrap}
+#hello{text-align:center;margin:8px 0 0}
 </style></head><body>
 <div class="app">
  <section class="scr" id="pick" hidden>
-  <h1>🐾 <b>집사</b>용</h1><p class="sub">우리 아이 소리를 듣고 마음을 알려줘용~</p>
+  <img class="mainlogo" src="img/logo_main.webp" alt="집사용"><h1>🐾 <b>집사</b>용</h1><p class="sub">우리 아이 소리를 듣고 마음을 알려줘용~</p>
   <div class="picks">
    <button class="pick" type="button"><span id="pick_cat"></span>고양이</button>
    <button class="pick" type="button"><span id="pick_dog"></span>강아지</button>
@@ -92,7 +95,8 @@ img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-eve
   </div>
  </section>
  <section class="scr" id="main" hidden>
-  <div class="top"><button id="back" type="button">🏠 처음</button><div id="hello"></div><button id="profBtn" type="button">✏️ 정보</button></div>
+  <div class="top"><button id="back" type="button">🏠 처음</button><div id="brand"><img id="petLogo" alt=""><b id="petTitle"></b></div><button id="profBtn" type="button">✏️ 정보</button></div>
+  <div id="hello"></div>
   <button id="today" type="button"><b>오늘의 팁</b><span id="todayTxt"></span></button>
   <div class="stage"><button id="ring" type="button" aria-label="눌러서 소리 들려주기"><span id="bigChar"></span></button><div id="timer"></div><p id="hint"></p><p id="mstat"></p></div>
   <div id="result" hidden>
