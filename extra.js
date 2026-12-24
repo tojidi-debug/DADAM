@@ -1968,3 +1968,15 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
    const from=S[i].speaker;for(let j=i;j<S.length&&S[j].speaker===from;j++)S[j].speaker=ns.id;n++}
   return n};
 })();
+
+/* ---------- 58. v0.4.6: TV·유튜브·라디오·웹세미나 녹음 중 — 화면은 위에 고정, 아래에 실시간 스크립트가 함께 보이게 ---------- */
+(()=>{let was=null;
+ const tick=()=>{const on=rec&&rec.state!=='inactive'&&recP?.mediaKind?$(recP.mediaKind):null,sec=on&&!on.hidden&&on.classList.contains('media')?on:null;
+  for(const s of document.querySelectorAll('section.media'))if(s!==sec)s.classList.remove('recmode');
+  if(!sec){was=null;return}
+  sec.classList.add('recmode');const mc=sec.querySelector('.mediacard');document.documentElement.style.setProperty('--mh',(mc?.offsetHeight||480)+'px');
+  if(was!==sec){was=sec;setTimeout(()=>{const y=sec.getBoundingClientRect().top+scrollY-6;scrollTo({top:y,behavior:'smooth'})},150)}};
+ setInterval(tick,600);
+ // 새 문장이 들어오면 스크립트 칸을 맨 아래로 (사용자가 위로 올려 읽는 중이면 그대로)
+ const lv=$('live');if(lv){let stick=true;lv.addEventListener('scroll',()=>{stick=lv.scrollHeight-lv.scrollTop-lv.clientHeight<60});new MutationObserver(()=>{if(stick&&document.querySelector('section.media.recmode'))lv.scrollTop=lv.scrollHeight}).observe(lv,{childList:true,subtree:true,characterData:true})}
+})();

@@ -786,3 +786,12 @@ body.barmode #miniBar[hidden]{display:flex!important}
 #tv .chlist h3 .tvRefresh{font-size:12px;padding:0 6px;margin-left:4px;border:1px solid #e2d6cc;border-radius:5px;background:#fff;color:#6b5a4e;line-height:1.5;cursor:pointer}
 #tv .chlist h3 .tvRefresh:hover{background:#f6efe9}
 #tv .chlist h3{display:flex;align-items:center;flex-wrap:wrap;gap:2px}
+/* 녹음 중: 화면 고정 + 스크립트 동시 보기 */
+section.media.recmode .mediacard{position:sticky;top:0;z-index:30;box-shadow:0 8px 16px rgba(60,40,20,.10);padding-top:10px;padding-bottom:8px}
+section.media.recmode .viewerbox{height:min(38vh,400px);aspect-ratio:auto}
+section.media.recmode .chlist{max-height:min(38vh,400px);overflow:auto}
+section.media.recmode .mStatus{margin-bottom:0}
+section.media.recmode .liveSlot #liveCard{margin-top:8px}
+section.media.recmode .liveSlot #liveCard .live{max-height:max(160px,calc(100vh - var(--mh,480px) - 120px));min-height:160px}
+#tv.media.recmode .chlist{max-height:min(38vh,400px);overflow:auto}
+#tv .chlist h3 .tvCountry{max-width:150px}
