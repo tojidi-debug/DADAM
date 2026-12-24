@@ -1641,7 +1641,7 @@ async function docText(f){
  }
  function tplPrompt(p,k,text){const heads=k==='custom'?customHeads():TPL[k].heads;
   return '다음은 한국어 회의 스크립트입니다. 아래 항목 순서대로 한국어로 정리하세요.\n항목: '+heads.map((h,i)=>(i+1)+'. '+h).join(' / ')
-   +'\n규칙: 스크립트에 없는 사실은 쓰지 말 것. 받아쓰기가 잘못된 것 같은 낱말은 고치지 말고 그대로 둔 채 옆에 (?)를 붙일 것. 담당자·기한이 스크립트에서 분명하지 않으면 추측하지 말고 "확인 필요"라고 쓸 것. 금액·숫자·날짜는 스크립트 표기 그대로. 각 문장 끝에 근거 발언 시각을 [mm:ss]로 적을 것. 해당 내용이 없으면 "(언급 없음)".'+(k==='qa'?' 문답은 "Q: …" "A: …" 줄로 질문 순서대로 빠짐없이.':'')+'\n각 항목 제목은 "■ 항목명" 한 줄로. 맨 끝에 "■ 원음과 대조할 숫자" 항목을 두고 스크립트에 나온 금액·숫자·날짜를 시각과 함께 빠짐없이 나열할 것.\n\n'+(text||transcript());}
+   +'\n규칙: 맨 위에 세 줄 요약을 둘 것. 결정사항에는 확정된 것만 넣고 논의 중인 것은 넣지 말 것(반대 의견이 있었으면 배경에 함께). \'~했음\' 문체로 쓰고 "누가 ~라고 말했다" 식 표현은 쓰지 말 것. 스크립트에 없는 사실은 쓰지 말 것. 받아쓰기가 잘못된 것 같은 낱말은 고치지 말고 그대로 둔 채 옆에 (?)를 붙일 것. 담당자·기한이 스크립트에서 분명하지 않으면 추측하지 말고 "확인 필요"라고 쓸 것. 금액·숫자·날짜는 스크립트 표기 그대로. 각 문장 끝에 근거 발언 시각을 [mm:ss]로 적을 것. 해당 내용이 없으면 "(언급 없음)".'+(k==='qa'?' 문답은 "Q: …" "A: …" 줄로 질문 순서대로 빠짐없이.':'')+'\n각 항목 제목은 "■ 항목명" 한 줄로. 맨 끝에 "■ 원음과 대조할 숫자" 항목을 두고 스크립트에 나온 금액·숫자·날짜를 시각과 함께 빠짐없이 나열할 것.\n\n'+(text||transcript());}
 
  /* ③ 질문하기 · ④ 키워드 · ⑥ 마인드맵 · ① 건명 (스크립트 검토 화면) */
  const bar=typeof reviewBar==='function'?reviewBar():null;
@@ -2036,3 +2036,72 @@ addEventListener('keydown',e=>{if(e.key!=='Escape')return;let n=0;
  for(const p of document.querySelectorAll('.frpanel,.fmpanel,.qpanel')){if(p.hidden||!p.offsetParent)continue;
   const c=[...p.querySelectorAll('button')].find(b=>/^닫기/.test(b.textContent.trim())||b.classList.contains('frclose'));if(c){c.click();n++}}
  if(n)e.preventDefault()});
+
+/* ---------- 66. v0.4.7 회의록 도구(노트북 자료 반영): 받는 사람별 3종 · 지난 회의와 비교 · 4대 항목 검수 · 유튜브 챕터 ---------- */
+(()=>{
+ const sumBtn=$('summary');if(!sumBtn)return;
+ const segsOf=p=>(p?.segments||[]).filter(s=>s.text?.trim()&&!/^\[/.test(s.text));
+ const T=s=>{s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60,P=n=>String(n).padStart(2,'0');return (h?h+':'+P(m):P(m))+':'+P(x)};
+ const st=t=>{const e=$('summaryStatus');if(e)e.textContent=t};
+ const rows=n=>String(n||'').split('\n').filter(l=>/^\s*\|/.test(l)&&!/^\s*\|[\s:|-]+\|\s*$/.test(l)).map(l=>l.split('|').slice(1,-1).map(c=>c.trim())).filter(c=>c.length>=2&&!/^할\s?일$|^업무$|^내용$/.test(c[0]));
+ const todoOf=n=>{const r=rows(n);if(r.length)return r.map(c=>({t:c[0],who:c[1]||'',due:c[2]||''}));
+  const L=String(n||'').split('\n'),o=[];let on=false;for(const l of L){if(/할\s?일|액션|후속/.test(l)&&l.length<40){on=true;continue}if(on&&/^\s*(■|#|\d+[.)]\s)/.test(l))on=false;if(on&&/^\s*[-•·]/.test(l))o.push({t:l.replace(/^\s*[-•·]\s*/,''),who:'',due:''})}return o};
+ const show=(title,text,p)=>{const d=document.createElement('dialog');d.className='ask';d.style.maxWidth='640px';d.style.width='92vw';
+  const h=make('p',title);h.style.fontWeight='700';const ta=document.createElement('textarea');ta.value=text;ta.rows=16;ta.style.width='100%';ta.style.fontSize='13px';
+  const row=make('div',undefined,'askrow'),cp=make('button','복사','compact outline'),add=make('button','메모에 추가','compact outline'),x=make('button','닫기','primary compact');
+  cp.onclick=()=>{navigator.clipboard?.writeText(ta.value).then(()=>cp.textContent='복사됨').catch(()=>{ta.select();document.execCommand('copy')})};
+  add.onclick=async()=>{if(!p)return;p.notes=(p.notes?p.notes.trim()+'\n\n':'')+'■ '+title+'\n'+ta.value.trim();$('notes').value=p.notes;await save(p).catch(()=>{});add.textContent='추가됨'};
+  x.onclick=()=>{d.close();d.remove()};row.append(cp,add,x);d.append(h,ta,row);document.body.append(d);d.showModal()};
+ const useGem=async(w,msg)=>{const u=await window.dadamUseAI(w);if(!u)return false;try{await geminiReady(msg);return true}catch{return false}};
+ const scriptTxt=(p,max=60000)=>segsOf(p).map(s=>'['+T(s.start)+'] '+(p.speakers.find(x=>x.id===s.speaker)?.name||'')+': '+s.text).join('\n').slice(0,max);
+
+ // ① 받는 사람별 3종
+ async function audience(){const p=current;if(!p)return;const n=(p.notes||'').trim();if(!n&&!segsOf(p).length)return st('먼저 「AI 요약」으로 회의록을 만들어 주세요.');
+  if(await useGem('받는 사람별 정리','회의록(글자)을 Google Gemini로 보내 받는 사람별 3가지로 바꿀까요? 기밀 자료는 보내지 마세요.')){st('받는 사람별 정리 중…');
+   try{const r=await geminiCall([{text:'아래 회의록으로 세 가지를 만드세요. ① 참석자용 전체 회의록 ② 불참자용 다섯 줄 요약 ③ 담당자별로 자기 할 일만 담은 짧은 메일(담당자마다 제목·본문). 규칙: 회의록에 없는 내용은 쓰지 말 것, 담당자·기한이 없으면 "미정", 애매하면 "확인 필요". \'~했음\' 문체.\n\n'+(n||scriptTxt(p))}],{temperature:0.1});st('');return show('받는 사람별 회의록',r,p)}catch(e){st('Gemini 실패('+e.message+') · 내 PC 정리로 만듭니다')}}
+  const lines=n.split('\n').map(l=>l.trim()).filter(l=>/^[-•·]|^\d+[.)]/.test(l)&&!/^\|/.test(l));
+  const td=todoOf(n),by={};for(const x of td){const w=x.who&&!/^-$/.test(x.who)?x.who:'미정';(by[w]=by[w]||[]).push(x)}
+  const out=['① 참석자용 전체 회의록','',n||'(회의록 없음 — 「AI 요약」을 먼저 눌러 주세요)','','② 불참자용 다섯 줄 요약','',...(lines.slice(0,5).length?lines.slice(0,5):['(요약 문장을 찾지 못함)']),'','③ 담당자별 할 일 메일'];
+  if(!td.length)out.push('','(회의록에서 할 일 표를 찾지 못함 — 일반 회의록 템플릿으로 요약하면 표가 생깁니다)');
+  for(const [w,a] of Object.entries(by))out.push('','받는 사람: '+w,'제목: ['+(p.title||'회의')+'] 담당 업무 안내','본문: 회의에서 아래 업무를 맡으셨습니다.',...a.map(x=>'- '+x.t+' (기한: '+(x.due||'미정')+')'),'확인 부탁드립니다.');
+  show('받는 사람별 회의록 (내 PC 정리)',out.join('\n'),p)}
+
+ // ② 지난 회의와 비교
+ async function compare(){const p=current;if(!p)return;const all=(await store('projects','getAll')).filter(x=>x.id!==p.id&&x.created<p.created).sort((a,b)=>b.created.localeCompare(a.created));
+  const prev=all.find(x=>p.caseName&&x.caseName===p.caseName)||all.find(x=>(x.notes||'').trim());if(!prev)return st('비교할 지난 회의가 없습니다 (회의명을 같게 적으면 그 회의끼리 비교합니다).');
+  const pt=todoOf(prev.notes),ct=todoOf(p.notes);
+  if(await useGem('지난 회의 비교','지난 회의 할 일과 이번 회의록(글자)을 Google Gemini로 보내 비교할까요? 기밀 자료는 보내지 마세요.')){st('비교 중…');
+   try{const r=await geminiCall([{text:'지난 회의 할 일과 이번 회의 내용을 비교해 "끝난 일 / 남은 일 / 새로 생긴 일" 세 묶음으로 나누세요. 근거가 된 이번 회의 발언 시각을 [mm:ss]로 붙이고, 판단이 어려우면 "확인 필요". 없는 내용은 쓰지 말 것.\n\n[지난 회의: '+prev.title+']\n'+((prev.notes||'').slice(0,15000))+'\n\n[이번 회의 회의록]\n'+((p.notes||'').slice(0,15000))+'\n\n[이번 회의 스크립트]\n'+scriptTxt(p,30000)}],{temperature:0.1});st('');return show('지난 회의와 비교 ('+prev.title+')',r,p)}catch(e){st('Gemini 실패('+e.message+') · 내 PC 정리로 만듭니다')}}
+  const S=segsOf(p),words=t=>(t.match(/[가-힣A-Za-z0-9]{2,}/g)||[]).filter(w=>!/^(제출|요청|확인|검토|자료|관련|진행|부분|해서|합니다|하기)$/.test(w));
+  const done=[],left=[];for(const x of pt){const ws=words(x.t).slice(0,4);const hit=S.find(s=>ws.filter(w=>s.text.includes(w)).length>=Math.min(2,ws.length));
+   if(hit&&/했습니다|완료|드렸|제출했|끝났|마쳤/.test(hit.text))done.push('- '+x.t+' ['+T(hit.start)+'] '+hit.text.slice(0,60));else left.push('- '+x.t+(x.who?' ('+x.who+')':'')+(hit?' — 이번에 언급 ['+T(hit.start)+']':''))}
+  const nw=ct.filter(c=>!pt.some(x=>words(x.t).slice(0,3).some(w=>c.t.includes(w)))).map(c=>'- '+c.t+(c.who?' ('+c.who+')':''));
+  show('지난 회의와 비교 ('+prev.title+')',['[내 PC 정리: 낱말이 겹치는 발언으로 추정했습니다. 원문을 확인해 주세요]','','■ 끝난 일',...(done.length?done:['- (찾지 못함)']),'','■ 남은 일',...(left.length?left:['- (지난 회의 할 일 표가 없음)']),'','■ 새로 생긴 일',...(nw.length?nw:['- (이번 회의록에 할 일 표가 없음)'])].join('\n'),p)}
+
+ // ③ 4대 항목 검수 (숫자·결정·담당·기한) — 내 PC에서만
+ function check(){const p=current;if(!p)return;const n=p.notes||'';if(!n.trim())return st('검수할 회의록이 없습니다. 「AI 요약」을 먼저 눌러 주세요.');
+  const scr=segsOf(p).map(s=>s.text).join(' ').replace(/[\s,]/g,''),nums=[...new Set((n.match(/\d[\d,.]*\s*(?:억|만|천|백만)?\s*원?|\d+\s*%/g)||[]).map(x=>x.trim()).filter(x=>/\d{2,}|[억만원%]/.test(x)))];
+  const bad=nums.filter(x=>!scr.includes(x.replace(/[\s,]/g,'')));
+  const td=todoOf(n),noWho=td.filter(x=>!x.who||/미정|확인/.test(x.who)),noDue=td.filter(x=>!x.due||/미정|확인/.test(x.due));
+  const dec=(n.match(/결정|합의|확정/g)||[]).length;
+  const o=['✅ 4대 항목 검수 (내 PC · 회의록 ↔ 스크립트 대조)','','① 숫자·금액: 회의록 '+nums.length+'개 중 스크립트와 글자가 다른 것 '+bad.length+'개',...bad.slice(0,15).map(x=>'   - '+x+' → 원음 확인'),
+   '② 결정사항: '+(dec?'있음':'⚠ 회의록에 결정사항 항목이 안 보여요'),'③ 담당자: 할 일 '+td.length+'개 중 미정 '+noWho.length+'개',...noWho.slice(0,10).map(x=>'   - '+x.t),'④ 기한: 할 일 '+td.length+'개 중 미정 '+noDue.length+'개',...noDue.slice(0,10).map(x=>'   - '+x.t),
+   '',td.length?'':'※ 할 일 표를 찾지 못했어요. 일반 회의록 템플릿으로 요약하면 표(할 일 | 담당 | 기한)가 만들어집니다.'];
+  show('4대 항목 검수',o.join('\n'),null)}
+
+ // ④ 유튜브 챕터 (00:00 시작 · 3개 이상 · 각 10초 이상) — 내 PC에서만
+ function chapters(){const p=current;const S=segsOf(p);if(!S.length)return st('챕터를 만들 스크립트가 없습니다.');
+  const end=(S.at(-1).end||S.at(-1).start)+1,N=Math.max(3,Math.min(10,Math.round(end/150)));if(end<30)return st('영상이 너무 짧아 챕터를 만들 수 없어요 (최소 30초).');
+  const stop=/^(그래서|그리고|이제|근데|그런데|저희|우리|이거|그거|이것|그것|여기|거기|지금|오늘|정말|진짜|약간|그냥|합니다|있습니다|했습니다|하는|있는|되는|것을|것이|그런|이런|때문|어떻게|아니|네네|예예)$/;
+  const out=[];for(let i=0;i<N;i++){const a=i?end*i/N:0,b=end*(i+1)/N;const seg=S.filter(s=>s.start>=a&&s.start<b);if(!seg.length)continue;
+   const cnt={};for(const s of seg)for(const w of (s.text.match(/[가-힣A-Za-z0-9]{2,}/g)||[]).map(w=>w.replace(/(은|는|이|가|을|를|에|의|도|로|으로|에서|입니다|이에요|예요)$/,'')).filter(w=>w.length>=2&&!stop.test(w)))cnt[w]=(cnt[w]||0)+1;
+   const kw=Object.entries(cnt).sort((x,y)=>y[1]-x[1]).slice(0,2).map(x=>x[0]);const t0=i?seg[0].start:0;
+   if(out.length&&t0-out.at(-1).t<10)continue;out.push({t:t0,title:kw.length?kw.join(' · '):seg[0].text.slice(0,20)})}
+  if(out.length<3)return st('챕터를 3개 이상 나눌 만큼 발언이 없어요.');
+  show('유튜브 챕터 (설명란에 붙여 넣기)',['※ 첫 줄은 00:00, 각 10초 이상, 3개 이상 — 유튜브 챕터 규칙에 맞췄어요. 제목은 많이 나온 낱말이라 다듬어 주세요.','',...out.map(c=>T(c.t)+' '+c.title)].join('\n'),p)}
+
+ const bar=make('div',undefined,'tplchips');bar.style.marginTop='4px';
+ for(const [t,tip,f] of [['📨 받는 사람별','참석자용 전체 · 불참자용 5줄 · 담당자별 할 일 메일',audience],['🔁 지난 회의 비교','지난 회의 할 일 → 끝난 일·남은 일·새로 생긴 일',compare],['✅ 검수','숫자·결정·담당·기한 4대 항목을 스크립트와 대조',check],['🎬 챕터','유튜브 설명란용 타임스탬프(00:00~)',chapters]]){
+  const b=make('button',t,'tplchip');b.type='button';b.title=tip;b.onclick=()=>Promise.resolve().then(f).catch(e=>st(e.message));bar.append(b)}
+ sumBtn.after(bar);
+})();

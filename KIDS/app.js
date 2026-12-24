@@ -30,7 +30,7 @@ function show(id){for(const s of document.querySelectorAll('.scr'))s.hidden=s.id
 function start(){for(const p of ['cat','dog','bird'])$('pick_'+p).innerHTML=PIC(p,PETS[p].greet);if(pet&&PETS[pet])enter(pet);else show('pick')}
 function enter(p){pet=p;LS.set('pet',p);document.body.dataset.pet=p;
  $('bigChar').innerHTML=PIC(p,SET().listen);hello();$('result').hidden=true;$('tipbox').hidden=true;renderDiary();renderToday();renderLog();renderTrait();show('main');loadModel();
- if(!prof().name)setTimeout(openProf,300)}
+ if(!prof().name&&!LS.get('profskip_'+pet,0))setTimeout(openProf,300)}
 function hello(){$('petLogo').src='img/logo_'+pet+'.webp';$('petTitle').textContent=PETS[pet].name+' 집사용';const n=prof().name,a=ageText();
  $('hello').innerHTML=n?`안녕, <b>${esc(J(n,'아','야'))}</b>! 오늘 기분은 어때?${a?` <small>${a}</small>`:''}`:`우리 ${PETS[pet].name} 소리를 들려주세요`;say('눌러서 들려주세요 🎤')}
 function say(t){$('hint').textContent=t}
@@ -94,7 +94,7 @@ function decide(frames){
  if(mx(petS)<.15){let o='';for(const q of ['cat','dog','bird'])if(q!==pet&&mx(of(PK[q]))>.3)o=q;
   return {st:'unknown',p:{},sounds:[],why:[o?`${PETS[o].name} 소리 같아요 — 처음 화면에서 ${PETS[o].name}를 골라 보세요`:'동물 소리가 잘 안 들렸어요'],conf:0}}
  const h=new Date().getHours(),lm=lastOf('meal'),since=lm?(Date.now()-lm)/3600000:null;
- const mealF=since==null?((h>=6&&h<=9)||(h>=17&&h<=20)?.7:.4):Math.min(1,since/6),night=(h>=22||h<6)?1:(h>=13&&h<=15?.6:.2);
+ const mealF=since==null?((h>=6&&h<=9)||(h>=17&&h<=20)?.45:.2):Math.min(1,since/6),night=(h>=22||h<6)?1:(h>=13&&h<=15?.6:.2);
  if(since!=null)why.push('마지막 밥 '+(since<1?Math.round(since*60)+'분':Math.round(since)+'시간')+' 전');
  const sPlay=(()=>{const t=Math.max(lastOf('play'),lastOf('walk'),lastOf('out'));return t?(Date.now()-t)/3600000:null})(),sSnack=lastOf('snack')?(Date.now()-lastOf('snack'))/3600000:null;
  const playF=sPlay==null?.5:Math.min(1,sPlay/6),fedRecent=(since!=null&&since<1.5)||(sSnack!=null&&sSnack<1)?.5:1;
@@ -138,7 +138,7 @@ function knn(f,ex){ex=ex.filter(e=>e.f.length===f.length);if(ex.length<3)return 
 function showResult(r){const box=$('result');box.hidden=false;
  if(r.pic==null){const [i,t]=pick(stList(r.st));r.pic=i;r.line=t}
  $('who').textContent=nick()+'의 마음';$('resChar').innerHTML=PIC(pet,r.pic);$('bubble').textContent=r.line;
- const [m,s]=MOOD[r.st];$('chips').innerHTML=r.st==='unknown'?'':`<span>기분 <b>${m}</b></span><span>상태 <b>${s}</b></span><span>${NAME[r.st]} <b>${Math.round(r.conf*100)}%</b></span>`;
+ const [m,s]=MOOD[r.st];$('chips').innerHTML=r.st==='unknown'?'':`<span>기분 <b>${m}</b></span><span>상태 <b>${s}</b></span><span>확실도 <b>${(()=>{const n=LS.get('learn_'+pet,[]).length;return n>=10&&r.conf>=.5?'높음':n>=5||r.conf>=.6?'보통':'낮음'})()}</b></span>`;
  $('why').textContent=r.why.join(' · ');$('sos').hidden=!r.sos;$('teach').hidden=r.st==='unknown';$('teachPick').hidden=true;
  say('다시 들려주기 🎤');document.body.classList.add('hasres');box.classList.remove('pop');void box.offsetWidth;box.classList.add('pop');showTips(r.st);
  setTimeout(()=>box.scrollIntoView({behavior:'smooth',block:'center'}),60)}
@@ -262,7 +262,8 @@ function saveTxt(){const lg=LS.get('log',[]).filter(x=>x.pet===pet);if(!lg.lengt
 addEventListener('DOMContentLoaded',()=>{
  for(const p of ['cat','dog','bird'])$('pick_'+p).parentElement.onclick=()=>enter(p);
  $('back').onclick=()=>{if(rec?.state==='recording')rec.stop();show('pick')};$('profBtn').onclick=openProf;
- $('profSave').onclick=saveProf;$('profClose').onclick=()=>$('profSheet').hidden=true;$('profSheet').onclick=e=>{if(e.target.id==='profSheet')$('profSheet').hidden=true};
+ $('profSave').onclick=saveProf;const profX=()=>{$('profSheet').hidden=true;LS.set('profskip_'+pet,1)};$('profClose').onclick=profX;$('profSheet').onclick=e=>{if(e.target.id==='profSheet')profX()};
+ addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('profSheet').hidden)profX();if(!$('bodySheet').hidden)$('bodySheet').hidden=true});
  $('ring').onclick=toggleRec;
  for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('on',x===b);for(const t of document.querySelectorAll('.tab'))t.hidden=t.id!=='t_'+b.dataset.t;if(b.dataset.t==='talk')renderTalk();scrollTo(0,0)};
  $('fileBtn').onclick=()=>$('file').click();$('file').onchange=e=>{const f=e.target.files[0];if(f){$('result').hidden=true;$('tipbox').hidden=true;say('파일 소리를 듣는 중…');analyzeBlob(f)}e.target.value=''};
