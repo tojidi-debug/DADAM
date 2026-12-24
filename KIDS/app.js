@@ -114,6 +114,8 @@ function decide(frames){
   if(events<=1&&evLen<=1&&m>.3){sc.happy+=.35*m;why.push('짧은 야옹(인사)')}
   if(events>=3&&evLen<1.2)sc.play+=.25*m;
   if(evLen>1.6&&m>.3){sc.lonely+=.35*m;why.push('길게 우는 소리')}
+  const hs=act.map(f=>pitch(f.seg)).filter(v=>v>0);if(hs.length>=3&&m>.3){const k=Math.max(1,Math.floor(hs.length/3)),h0=hs.slice(0,k).reduce((s,v)=>s+v,0)/k,h1=hs.slice(-k).reduce((s,v)=>s+v,0)/k;
+   if(h1>h0*1.08){sc.hungry+=.2*m;why.push('끝이 올라가는 야옹(조르기)')}else if(h1<h0*.92){sc.lonely+=.15*m;sc.annoyed+=.1*m}}
   if(S.purr>.3&&hz>=200&&hz<=320){sc.hungry+=.4*S.purr;why.push('높은 골골(조르기)')}}
  else if(pet==='dog'){const b=Math.max(S.bark,S.bowwow);
   if(b>.3&&high<.25&&rep>.5){sc.annoyed+=.35*b;why.push('낮고 반복되는 짖음(경계)')}
