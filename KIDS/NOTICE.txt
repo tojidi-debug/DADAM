@@ -1,0 +1,4 @@
+집사용 앱에 포함된 공개 소프트웨어
+- YAMNet 소리 분류 모델 (yamnet.tflite) — Google, Apache License 2.0
+- TensorFlow.js core / backend-cpu / tfjs-tflite — Google, Apache License 2.0
+캐릭터 그림은 이 앱용으로 새로 그린 것입니다.
