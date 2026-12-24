@@ -12,7 +12,8 @@ const TIPT={hungry:'밥 팁',play:'놀이 팁',sleepy:'꿀잠 팁',annoyed:'달�
 let lookSel='',pet=LS.get('pet',null),model=null,loading=null,rec=null,recT=0,chunks=[],stream=null,actx=null,an=null,raf=0,last=null,todayI=0;
 
 /* ---------- 이름·조사·나이 ---------- */
-const prof=()=>LS.get('prof_'+pet,{});
+const PID=()=>LS.get('cur_'+pet,pet);
+const prof=()=>LS.get('prof_'+PID(),{});
 const hasB=s=>{const c=String(s||'').trim().slice(-1).charCodeAt(0);return c>=0xac00&&c<=0xd7a3&&(c-0xac00)%28>0};
 const J=(s,a,b)=>s+(hasB(s)?a:b);
 const ro=s=>{const c=String(s).trim().slice(-1).charCodeAt(0);if(c<0xac00||c>0xd7a3)return '(으)로';const j=(c-0xac00)%28;return j===0||j===8?'로':'으로'};
@@ -30,7 +31,7 @@ function show(id){for(const s of document.querySelectorAll('.scr'))s.hidden=s.id
 function start(){for(const p of ['cat','dog','bird'])$('pick_'+p).innerHTML=PIC(p,PETS[p].greet);if(pet&&PETS[pet])enter(pet);else show('pick')}
 function enter(p){pet=p;LS.set('pet',p);document.body.dataset.pet=p;
  $('bigChar').innerHTML=PIC(p,SET().listen);hello();$('result').hidden=true;$('tipbox').hidden=true;renderDiary();renderToday();renderLog();renderTrait();show('main');loadModel();
- if(!prof().name&&!LS.get('profskip_'+pet,0))setTimeout(openProf,300)}
+ if(!prof().name&&!LS.get('profskip_'+PID(),0))setTimeout(openProf,300)}
 function hello(){$('petLogo').src='img/logo_'+pet+'.webp';$('petTitle').textContent=PETS[pet].name+' 집사용';const n=prof().name,a=ageText();
  $('hello').innerHTML=n?`안녕, <b>${esc(J(n,'아','야'))}</b>! 오늘 기분은 어때?${a?` <small>${a}</small>`:''}`:`우리 ${PETS[pet].name} 소리를 들려주세요`;say('눌러서 들려주세요 🎤')}
 function say(t){$('hint').textContent=t}
@@ -41,7 +42,7 @@ function openProf(){const p=prof(),m=months();$('fName').value=p.name||'';
  $('fFood').value=p.food||'';$('fToy').value=p.toy||'';lookSel=p.look||'';renderLooks();
  $('fFood').placeholder=pet==='bird'?'예: 해바라기씨, 딸기':pet==='dog'?'예: 닭가슴살, 껌':'예: 츄르, 참치';$('fToy').placeholder=pet==='bird'?'예: 그네, 종':pet==='dog'?'예: 공, 터그':'예: 낚싯대, 상자';
  $('profTitle').textContent=PETS[pet].name+' 정보';$('profSheet').hidden=false}
-function saveProf(){const v=parseFloat($('fAge').value);LS.set('prof_'+pet,{name:$('fName').value.trim(),months:isNaN(v)?'':($('fUnit').value==='m'?v:v*12),food:$('fFood').value.trim(),toy:$('fToy').value.trim(),look:lookSel});renderLog();$('bigChar').innerHTML=PIC(pet,SET().listen);
+function saveProf(){const v=parseFloat($('fAge').value);LS.set('prof_'+PID(),{name:$('fName').value.trim(),months:isNaN(v)?'':($('fUnit').value==='m'?v:v*12),food:$('fFood').value.trim(),toy:$('fToy').value.trim(),look:lookSel});renderLog();$('bigChar').innerHTML=PIC(pet,SET().listen);
  $('profSheet').hidden=true;hello();renderToday();if(last)showTips(last.st)}
 
 /* ---------- 오늘의 팁 (나이·계절·시간) ---------- */
@@ -122,7 +123,7 @@ function decide(frames){
   if(b>.3&&high>.6&&evLen<.8)sc.play+=.25*b}
  else{if(soft&&S.squawk<.2)sc.sleepy+=.15}
  sc.hungry*=fedRecent;sc.play*=(.6+.6*playF);if(sPlay!=null&&sPlay<1)why.push('방금 놀았어요');
- const feat=featOf(S,hz,loud,events,dur),ex=LS.get('learn_'+pet,[]),kn=knn(feat,ex);
+ const feat=featOf(S,hz,loud,events,dur),ex=LS.get('learn_'+PID(),[]),kn=knn(feat,ex);
  if(kn){const w=Math.min(.85,.35+ex.length*.02);for(const k of STATES)sc[k]=(sc[k]||0)*(1-w)+kn[k]*w*2;why.push('우리 아이 기록 '+ex.length+'개 반영')}
  const tot=STATES.reduce((s,k)=>s+Math.max(0,sc[k]||0),0)||1,p={};for(const k of STATES)p[k]=Math.max(0,sc[k]||0)/tot;
  const st=STATES.reduce((a,k)=>p[k]>p[a]?k:a,STATES[0]);
@@ -138,14 +139,14 @@ function knn(f,ex){ex=ex.filter(e=>e.f.length===f.length);if(ex.length<3)return 
 function showResult(r){const box=$('result');box.hidden=false;
  if(r.pic==null){const [i,t]=pick(stList(r.st));r.pic=i;r.line=t}
  $('who').textContent=nick()+'의 마음';$('resChar').innerHTML=PIC(pet,r.pic);$('bubble').textContent=r.line;
- const [m,s]=MOOD[r.st];$('chips').innerHTML=r.st==='unknown'?'':`<span>기분 <b>${m}</b></span><span>상태 <b>${s}</b></span><span>확실도 <b>${(()=>{const n=LS.get('learn_'+pet,[]).length;return n>=10&&r.conf>=.5?'높음':n>=5||r.conf>=.6?'보통':'낮음'})()}</b></span>`;
+ const [m,s]=MOOD[r.st];$('chips').innerHTML=r.st==='unknown'?'':`<span>기분 <b>${m}</b></span><span>상태 <b>${s}</b></span><span>확실도 <b>${(()=>{const n=LS.get('learn_'+PID(),[]).length;return n>=10&&r.conf>=.5?'높음':n>=5||r.conf>=.6?'보통':'낮음'})()}</b></span>`;
  $('why').textContent=r.why.join(' · ');$('sos').hidden=!r.sos;$('teach').hidden=r.st==='unknown';$('teachPick').hidden=true;
  say('다시 들려주기 🎤');document.body.classList.add('hasres');box.classList.remove('pop');void box.offsetWidth;box.classList.add('pop');showTips(r.st);
  setTimeout(()=>box.scrollIntoView({behavior:'smooth',block:'center'}),60)}
 
 /* ---------- 상황별 팁 + 별점 (별점이 높은 팁을 더 자주, 낮은 팁은 빼기) ---------- */
 const tid=t=>{let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))|0;return 't'+(h>>>0).toString(36)};
-const rates=()=>LS.get('rate_'+pet,{});
+const rates=()=>LS.get('rate_'+PID(),{});
 const avgR=id=>{const r=rates()[id];return r?r.s/r.n:null};
 function showTips(st){const p=prof(),n=nick(),out=[];
  if(p.food&&['hungry','annoyed','lonely'].includes(st))out.push(`${J(n,'이는','는')} ${p.food}${hasB(p.food)?'을':'를'} 좋아하죠? 조금 줘서 기분을 달래보는 건 어떨까요?`);
@@ -162,15 +163,15 @@ function showTips(st){const p=prof(),n=nick(),out=[];
  const ul=$('tips');ul.textContent='';
  for(const t of out){const id=tid(t),li=document.createElement('li'),a=avgR(id);li.innerHTML=`<span>${esc(t)}</span><span class="stars" title="해봤더니 어땠나요?"></span>`;
   const sb=li.querySelector('.stars');for(let i=1;i<=5;i++){const b=document.createElement('button');b.type='button';b.textContent='★';b.className=a&&i<=Math.round(a)?'on':'';
-   b.onclick=()=>{const R=rates();R[id]=R[id]||{s:0,n:0,t,st};R[id].s+=i;R[id].n++;LS.set('rate_'+pet,R);[...sb.children].forEach((x,j)=>x.className=j<i?'on':'');sb.classList.add('done');renderTrait()};sb.append(b)}
+   b.onclick=()=>{const R=rates();R[id]=R[id]||{s:0,n:0,t,st};R[id].s+=i;R[id].n++;LS.set('rate_'+PID(),R);[...sb.children].forEach((x,j)=>x.className=j<i?'on':'');sb.classList.add('done');renderTrait()};sb.append(b)}
   ul.append(li)}
  $('tipbox').hidden=!out.length&&!$('recs').innerHTML;$('tipbox').classList.remove('pop');void $('tipbox').offsetWidth;$('tipbox').classList.add('pop')}
-function teach(st){if(!last?.feat)return;const ex=LS.get('learn_'+pet,[]);ex.push({f:last.feat,st,t:Date.now()});while(ex.length>120)ex.shift();LS.set('learn_'+pet,ex);
+function teach(st){if(!last?.feat)return;const ex=LS.get('learn_'+PID(),[]);ex.push({f:last.feat,st,t:Date.now()});while(ex.length>120)ex.shift();LS.set('learn_'+PID(),ex);
  last.st=st;last.pic=null;last.conf=1;showResult(last);const lg=LS.get('log',[]),it=lg.find(x=>x.when===last.when);if(it){Object.assign(it,{st,pic:last.pic,line:last.line,fixed:1});LS.set('log',lg)}
  renderLog();renderTrait();$('why').textContent=`알려줘서 고마워용! 다음엔 더 잘 맞힐게용 (${ex.length}개 배움)`}
 
 /* ---------- 우리 아이 성향 (기록·별점으로 파악) ---------- */
-function renderTrait(){const lg=LS.get('log',[]).filter(x=>x.pet===pet&&x.st!=='unknown'),R=Object.values(rates()),box=$('trait');
+function renderTrait(){const lg=LS.get('log',[]).filter(x=>(x.pid||x.pet)===PID()&&x.st!=='unknown'),R=Object.values(rates()),box=$('trait');
  if(lg.length<3&&!R.length){box.hidden=true;return}
  const cnt={},tb={};for(const x of lg){cnt[x.st]=(cnt[x.st]||0)+1;const h=new Date(x.when).getHours(),b=h>=5&&h<10?'아침':h>=10&&h<17?'낮':h>=17&&h<22?'저녁':'밤';(tb[b]=tb[b]||{})[x.st]=(tb[b][x.st]||0)+1}
  const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0],lines=[];
@@ -191,8 +192,8 @@ function renderLooks(){const box=$('looks');box.textContent='';
 
 /* ---------- 하루 기록 (먹은 것·한 것) ---------- */
 const DKIND=()=>[...DIARY_COMMON.slice(0,4),...DIARY_PET[pet],...DIARY_COMMON.slice(4)];
-const diary=()=>LS.get('diary_'+pet,[]);
-const lastOf=k=>{const d=diary().find(x=>x.k===k);if(d)return d.t;return k==='meal'?LS.get('meal_'+pet,0):0};
+const diary=()=>LS.get('diary_'+PID(),[]);
+const lastOf=k=>{const d=diary().find(x=>x.k===k);if(d)return d.t;return k==='meal'?LS.get('meal_'+PID(),0):0};
 const isToday=t=>new Date(t).toDateString()===new Date().toDateString();
 let dPend=null;
 function renderDiary(){const bar=$('dbar');bar.textContent='';
@@ -201,7 +202,7 @@ function renderDiary(){const bar=$('dbar');bar.textContent='';
  const today=diary().filter(x=>isToday(x.t)),ul=$('dtoday');ul.textContent='';
  for(const x of today.slice(0,30)){const K=DKIND().find(d=>d[0]===x.k)||['','📝',x.k];const li=document.createElement('li');const d=new Date(x.t);
   li.innerHTML=`<b>${K[1]}</b> ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} ${esc(K[2])}${x.n?' · '+esc(x.n):''}<button type="button" title="지우기">×</button>`;
-  li.querySelector('button').onclick=()=>{LS.set('diary_'+pet,diary().filter(y=>y.t!==x.t));renderDiary();renderAdvice()};ul.append(li)}
+  li.querySelector('button').onclick=()=>{LS.set('diary_'+PID(),diary().filter(y=>y.t!==x.t));renderDiary();renderAdvice()};ul.append(li)}
  $('dempty').hidden=today.length>0;$('dsum').textContent=daySum(today);renderAdvice()}
 let dChip='';
 function renderChips(k){const C=k==='meal'||k==='snack'?['조금','보통','많이']:['walk','play','out'].includes(k)?['10분','20분','30분','1시간']:[];const box=$('dchips');box.textContent='';
@@ -209,12 +210,12 @@ function renderChips(k){const C=k==='meal'||k==='snack'?['조금','보통','많�
 function mins(n){const m=/(\d+)\s*분/.exec(n||'');if(m)return +m[1];if(/1시간/.test(n||''))return 60;return 0}
 function daySum(T){const c={},m={};for(const x of T){c[x.k]=(c[x.k]||0)+1;m[x.k]=(m[x.k]||0)+mins(x.n)}
  return DKIND().filter(d=>c[d[0]]).map(d=>`${d[1]} ${d[2]} ${c[d[0]]}번${m[d[0]]?'('+m[d[0]]+'분)':''}`).join(' · ')}
-function addDiary(k,n){const d=diary();d.unshift({t:Date.now(),k,n:n.trim()});while(d.length>500)d.pop();LS.set('diary_'+pet,d);if(k==='meal')LS.set('meal_'+pet,Date.now());renderDiary()}
+function addDiary(k,n){const d=diary();d.unshift({t:Date.now(),k,n:n.trim()});while(d.length>500)d.pop();LS.set('diary_'+PID(),d);if(k==='meal')LS.set('meal_'+PID(),Date.now());renderDiary()}
 
 /* ---------- 우리 아이 비서: 기록·마음·별점을 보고 추천 (이 기기 안에서만) ---------- */
 function adviceList(){const p=prof(),n=nick(),D=diary(),now=Date.now(),h=new Date().getHours(),out=[];
  const since=k=>{const t=lastOf(k);return t?(now-t)/3600000:null},cnt=(k,days)=>D.filter(x=>x.k===k&&now-x.t<days*864e5).length;
- const moods=LS.get('log',[]).filter(x=>x.pet===pet&&now-x.when<3*864e5),mc={};for(const m of moods)mc[m.st]=(mc[m.st]||0)+1;
+ const moods=LS.get('log',[]).filter(x=>(x.pid||x.pet)===PID()&&now-x.when<3*864e5),mc={};for(const m of moods)mc[m.st]=(mc[m.st]||0)+1;
  const sm=since('meal');if(sm==null)out.push(`🍚 밥 준 시간을 기록하면 ${J(n,'이가','가')} 배고픈지 더 잘 맞혀요.`);else if(sm>8)out.push(`🍚 마지막 밥이 ${Math.round(sm)}시간 전이에요. 밥 시간을 확인해 주세요.`);
  if(!cnt('water',1)&&h>=12)out.push('💧 오늘 물 기록이 없어요. 물그릇을 갈아 주고 기록해 보세요.');
  if(!cnt('play',1)&&h>=15)out.push(`🧶 오늘 아직 놀이 기록이 없어요. ${p.toy?p.toy+'(으)로 ':''}10분만 같이 놀아볼까요?`);
@@ -239,13 +240,13 @@ function renderAdvice(){const L=adviceList();$('advList').innerHTML=L.map(advLi)
 async function aiAdvice(){const out=$('aiOut');out.hidden=false;out.textContent='기기 안의 AI가 생각 중…';
  try{const LM=self.LanguageModel;const av=await LM.availability?.();if(av==='unavailable')throw new Error('이 기기에서는 쓸 수 없어요');
   const s=await LM.create();const p=prof(),D=diary().filter(x=>Date.now()-x.t<3*864e5).map(x=>new Date(x.t).toLocaleString('ko-KR')+' '+x.k+(x.n?' '+x.n:'')).join('\n');
-  const moods=LS.get('log',[]).filter(x=>x.pet===pet).slice(0,10).map(x=>NAME[x.st]).join(', ');
+  const moods=LS.get('log',[]).filter(x=>(x.pid||x.pet)===PID()).slice(0,10).map(x=>NAME[x.st]).join(', ');
   const q=`너는 반려동물 돌봄 도우미야. 아래 정보를 보고 집사에게 오늘 해주면 좋을 일을 한국어로 3가지, 짧고 다정하게 추천해줘. 진단이나 약 이름·용량은 말하지 말고, 아파 보이면 동물병원에 물어보라고 해.\n동물: ${PETS[pet].name}, 이름: ${p.name||'모름'}, 나이: ${ageText()||'모름'}, 좋아하는 간식: ${p.food||'모름'}, 좋아하는 놀이: ${p.toy||'모름'}\n최근 마음: ${moods||'없음'}\n최근 3일 기록:\n${D||'없음'}`;
   out.textContent=await s.prompt(q);s.destroy?.()}catch(e){out.textContent='기기 안의 AI를 쓸 수 없어요 ('+(e.message||e)+'). 위 추천을 참고해 주세요.'}}
 
 /* ---------- 마음 기록 (결론만) ---------- */
-function addLog(r){setTimeout(renderAdvice,0);const lg=LS.get('log',[]);lg.unshift({when:r.when,pet,st:r.st,pic:r.pic,line:r.line,sounds:r.sounds});while(lg.length>200)lg.pop();LS.set('log',lg);renderLog();renderTrait()}
-function renderLog(){const lg=LS.get('log',[]).filter(x=>x.pet===pet),ul=$('log');ul.textContent='';$('logEmpty').hidden=lg.length>0;$('txt').hidden=!lg.length;
+function addLog(r){setTimeout(renderAdvice,0);const lg=LS.get('log',[]);lg.unshift({when:r.when,pet,pid:PID(),st:r.st,pic:r.pic,line:r.line,sounds:r.sounds});while(lg.length>200)lg.pop();LS.set('log',lg);renderLog();renderTrait()}
+function renderLog(){const lg=LS.get('log',[]).filter(x=>(x.pid||x.pet)===PID()),ul=$('log');ul.textContent='';$('logEmpty').hidden=lg.length>0;$('txt').hidden=!lg.length;
  for(const x of lg.slice(0,20)){const li=document.createElement('li'),d=new Date(x.when);
   li.innerHTML=`<span class="li">${PIC(pet,x.pic??0)}</span><span class="lt"><b>${esc(x.line)}</b><small>${d.getMonth()+1}.${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} · ${esc((x.sounds||[]).join('·')||NAME[x.st])}${x.fixed?' · 집사가 알려줌':''}</small></span>`;ul.append(li)}}
 /* ---------- 백업·불러오기: 기기 안 저장(브라우저)을 파일로 옮기기 ---------- */
@@ -254,7 +255,7 @@ async function saveFile(name,text,type){try{const d=await window.claude?.use?.('
 async function backup(){const o={app:'jipsa',v:1,at:new Date().toISOString(),data:{}};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('jipsa_'))o.data[k]=localStorage.getItem(k)}
  const ok=await saveFile('집사용_백업_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(o),'application/json');$('bakMsg').textContent=ok?'백업 파일을 저장했어요.':'이 화면에서는 저장할 수 없어요.'}
 function restore(f){const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(o.app!=='jipsa'||!o.data)throw 0;for(const [k,v] of Object.entries(o.data))if(k.startsWith('jipsa_'))localStorage.setItem(k,v);$('bakMsg').textContent='불러왔어요! 다시 여는 중…';setTimeout(()=>location.reload(),600)}catch(e){$('bakMsg').textContent='집사용 백업 파일이 아니에요.'}};r.readAsText(f)}
-function saveTxt(){const lg=LS.get('log',[]).filter(x=>x.pet===pet);if(!lg.length)return;
+function saveTxt(){const lg=LS.get('log',[]).filter(x=>(x.pid||x.pet)===PID());if(!lg.length)return;
  const t=lg.map(x=>`${new Date(x.when).toLocaleString('ko-KR')}  ${x.line}  (${(x.sounds||[]).join('·')||'-'} / ${NAME[x.st]})`).join('\n');
  saveFile('집사용_마음기록.txt',`집사용 마음 기록 — ${nick()}\n(재미로 보는 추정이에요)\n\n${t}`,'text/plain')}
 
@@ -262,7 +263,7 @@ function saveTxt(){const lg=LS.get('log',[]).filter(x=>x.pet===pet);if(!lg.lengt
 addEventListener('DOMContentLoaded',()=>{
  for(const p of ['cat','dog','bird'])$('pick_'+p).parentElement.onclick=()=>enter(p);
  $('back').onclick=()=>{if(rec?.state==='recording')rec.stop();show('pick')};$('profBtn').onclick=openProf;
- $('profSave').onclick=saveProf;const profX=()=>{$('profSheet').hidden=true;LS.set('profskip_'+pet,1)};$('profClose').onclick=profX;$('profSheet').onclick=e=>{if(e.target.id==='profSheet')profX()};
+ $('profSave').onclick=saveProf;const profX=()=>{$('profSheet').hidden=true;LS.set('profskip_'+PID(),1)};$('profClose').onclick=profX;$('profSheet').onclick=e=>{if(e.target.id==='profSheet')profX()};
  addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('profSheet').hidden)profX();if(!$('bodySheet').hidden)$('bodySheet').hidden=true});
  $('ring').onclick=toggleRec;
  for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>{for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('on',x===b);for(const t of document.querySelectorAll('.tab'))t.hidden=t.id!=='t_'+b.dataset.t;if(b.dataset.t==='talk')renderTalk();scrollTo(0,0)};

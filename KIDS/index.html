@@ -128,6 +128,19 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
 #tabs button.on i{animation:pop .45s}#tabs i{transition:transform .2s}
 #ring{transition:transform .15s}#ring:active{transform:scale(.94)}
 #sos{margin:6px 0 0;padding:6px 10px;border-radius:14px;background:#fff1ef;color:#c0453a;font-size:11.5px;font-weight:700}
+
+/* v0.5 여러 마리·일정·브리핑 */
+#petRow{display:flex;gap:5px;justify-content:center;flex-wrap:wrap;margin:2px 0 0}
+.pchip{border:2px solid var(--tl);background:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;color:#8a6e60}.pchip.on{background:var(--t1);border-color:var(--t3);color:var(--t3)}.pchip.add{border-style:dashed;color:#b3a296}
+#careDue{text-align:center;font-size:12px;font-weight:800;color:#c0453a;background:#fff1ef;border-radius:12px;padding:4px 8px;margin:4px 0 0}
+.mini{border:0;background:var(--t1);color:var(--t3);border-radius:999px;font-size:11px;font-weight:800;padding:2px 8px;margin-left:4px;vertical-align:middle}
+#careForm[hidden]{display:none}#careForm{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}#careForm select,#careForm input{border:1.5px solid var(--tl);border-radius:10px;padding:4px 6px;font-size:12px;min-width:0}#careForm #cMemo{flex:1 1 120px}
+#careForm button{border:0;background:var(--t2);color:#fff;border-radius:10px;font-weight:800;font-size:12px;padding:4px 10px}
+#careList{list-style:none;margin:0;padding:0}#careList li{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed #f1e2d6;font-size:13px}
+#careList .ct{flex:1;min-width:0}#careList small{display:block;font-size:11px;color:#a08b7d}#careList li.soon small{color:#c0453a;font-weight:800}#careList li.done{opacity:.5}
+#careList button{border:0;background:#f7f1ec;border-radius:8px;font-size:12px;padding:3px 7px}#careEmpty{font-size:12px;color:#b3a296;margin:2px 0}
+#briefList{list-style:none;margin:0;padding:0}#briefList li{font-size:12.5px;padding:3px 0;line-height:1.45}
+#petDel{flex:0 0 auto!important;width:auto!important;padding:0 12px!important;background:#f7f1ec!important}
 </style></head><body>
 <div class="app">
  <section class="scr" id="pick" hidden>
@@ -140,7 +153,8 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
  </section>
  <section class="scr" id="main" hidden>
   <div class="top"><button id="back" type="button">🏠 처음</button><div id="brand"><img id="petLogo" alt=""><b id="petTitle"></b></div><button id="profBtn" type="button">✏️ 정보입력</button></div>
-  <div id="hello"></div>
+  <div id="petRow"></div>
+  <div id="hello"></div><div id="careDue" hidden></div>
  <div class="tab" id="t_listen">
   <button id="today" type="button"><b>오늘의 팁</b><span id="todayTxt"></span></button>
   <div class="stage card" id="listenCard"><button id="ring" type="button" aria-label="눌러서 소리 들려주기"><span id="bigChar"></span></button><div id="timer"></div><div id="listenRow"><p id="hint"></p><button id="fileBtn" type="button" title="녹음 파일로 듣기">📁 파일</button></div><p id="mstat"></p></div>
@@ -161,6 +175,9 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
   <p class="fun">소리·몸짓 해석은 재미로 보는 추정이에요 💕</p>
  </div>
  <div class="tab" id="t_care" hidden>
+  <div id="careCard" class="card"><h3>🏥 접종·병원 일정 <button id="careAdd" class="mini" type="button">＋ 추가</button><button id="notiBtn" class="mini" type="button" hidden>🔔 알림 켜기</button></h3>
+   <div id="careForm" hidden><select id="cKind"></select><input id="cDate" type="date"><input id="cTime" type="time"><input id="cMemo" maxlength="20" placeholder="예: 종합백신 2차" autocomplete="off"><button id="cOk" type="button">저장</button></div>
+   <ul id="careList"></ul><p id="careEmpty">예정된 일정이 없어요.</p></div>
   <div id="trait" class="card" hidden><h3 id="traitTitle"></h3><ul id="traitList"></ul></div>
   <div id="diary" class="card"><h3>📒 오늘 기록 <small>무엇을 먹고, 무엇을 했나요?</small></h3><div id="dbar"></div>
    <div id="dnote" hidden><span id="dnoteLbl"></span><span id="dchips"></span><input id="dnoteIn" maxlength="30" autocomplete="off"><button id="dnoteOk" type="button">기록</button><button id="dnoteNo" type="button">×</button></div>
@@ -169,7 +186,7 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
  </div>
  <div class="tab" id="t_log" hidden>
   <div class="tools"><button id="txt" type="button">📝 기록 저장</button><button id="bak" type="button">💾 백업</button><button id="rst" type="button">📂 불러오기</button><input id="rstFile" type="file" accept=".json,application/json" hidden><input id="file" type="file" accept="audio/*,video/*" hidden></div>
-  <p id="bakMsg"></p><h2>🐾 마음 기록</h2><ul id="log"></ul><p id="logEmpty">아직 기록이 없어용. 위 친구를 눌러 소리를 들려줘용!</p>
+  <p id="bakMsg"></p><div id="brief" class="card"><h3 id="briefTitle">📋 이번주 브리핑</h3><ul id="briefList"></ul></div><h2>🐾 마음 기록</h2><ul id="log"></ul><p id="logEmpty">아직 기록이 없어용. 위 친구를 눌러 소리를 들려줘용!</p>
  </div>
   <p class="foot">재미로 보는 추정이에요. 아파 보이면 꼭 동물병원에 물어봐 주세요.<br>소리는 이 기기 안에서만 듣고, 저장하거나 밖으로 보내지 않아요.</p>
    <nav id="tabs"><button data-t="listen" class="on" type="button"><i>🎤</i>듣기</button><button data-t="talk" type="button"><i>💬</i>말걸기</button><button data-t="care" type="button"><i>📒</i>기록</button><button data-t="log" type="button"><i>🐾</i>마음일기</button></nav>
@@ -183,11 +200,11 @@ body[data-pet=bird]{--t1:#ecfaf3;--t2:#9fdcbf;--t3:#2f9a6a;--tb:#f1fbf6;--tl:#b5
  <label>우리 아이랑 닮은 친구</label><div id="looks"></div>
  <label>좋아하는 간식·먹이</label><input id="fFood" maxlength="20" autocomplete="off">
  <label>좋아하는 놀이·장난감</label><input id="fToy" maxlength="20" autocomplete="off">
- <div class="btns"><button id="profClose" type="button">나중에</button><button id="profSave" type="button">저장</button></div>
+ <div class="btns"><button id="petDel" type="button" title="이 아이 지우기">🗑</button><button id="profClose" type="button">나중에</button><button id="profSave" type="button">저장</button></div>
  <small>적은 정보는 이 기기에만 저장돼요. 팁을 아이에게 맞추는 데만 써요.</small>
 </div></div>
 <script src="lib/tf-core.min.js"></script><script src="lib/tf-backend-cpu.min.js"></script><script src="lib/tf-tflite.min.js"></script>
-<script src="pets.js"></script><script src="catalog.js"></script><script src="app.js"></script><script src="talk.js"></script>
+<script src="pets.js"></script><script src="catalog.js"></script><script src="app.js"></script><script src="talk.js"></script><script src="care.js"></script>
 <script>/* 그림 복사·저장·소스 보기 막기 (완전한 차단은 아님) */
 addEventListener('contextmenu',e=>{if(!/INPUT|TEXTAREA/.test(e.target.tagName))e.preventDefault()});addEventListener('dragstart',e=>e.preventDefault());
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(e.key==='F12'||((e.ctrlKey||e.metaKey)&&(['u','s','p'].includes(k)||(e.shiftKey&&['i','j','c','k'].includes(k)))))e.preventDefault()});</script>
