@@ -2020,7 +2020,7 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
  const busy=()=>!!box.querySelector('canvas,webview,iframe,video:not(.introvid)');
  const drop=()=>{box.querySelectorAll('.introvid').forEach(v=>{v.pause();v.remove()});box.querySelector('.introplay')?.remove()};
  const play=()=>{if(sec.hidden||busy()||box.querySelector('.introvid'))return;
-  const v=document.createElement('video');v.className='introvid';v.src='img/intro.mp4';v.poster='img/intro.jpg';v.preload='none';v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소개 영상 재생';
+  const v=document.createElement('video');v.className='introvid';const nm=['studio','seminar','cafe'][Math.floor(Math.random()*3)];v.src='img/intro_'+nm+'.mp4';v.poster='img/intro_'+nm+'.jpg';v.preload='none';v.playsInline=true;v.setAttribute('playsinline','');v.title='누르면 소개 영상 재생';
   const pb=document.createElement('button');pb.type='button';pb.className='introplay';pb.textContent='▶';pb.title='소개 영상 재생';
   const go=()=>{pb.remove();v.play().catch(drop)};pb.onclick=go;v.onclick=()=>{if(v.paused&&!v.currentTime)go()};
   v.onended=v.onerror=drop;box.prepend(v,pb)};
