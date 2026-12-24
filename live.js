@@ -995,38 +995,45 @@ let tvEl=null,tvHls=null,tvCtx=null,tvDest=null,tvOut=null,tvPage='';
 const tvCap=()=>tvEl&&!tvEl.paused&&tvDest?tvDest.stream:null;
 window.dadamTvCap=tvCap;
 function stopTV(){tvHls?.destroy();tvHls=null;if(tvEl){tvEl.pause();tvEl.removeAttribute('src');tvEl.load()}const b=$('tv')?.querySelector('.viewerbox');b?.querySelector('webview,iframe')?.remove()}
-// 유튜브 라이브 재생: 영상 번호 → (안 되면) 채널의 지금 라이브 → (안 되면) 안내. 오류는 유튜브 IFrame API로 알아챈다
-let ytApiP=null;const ytApi=()=>ytApiP||(ytApiP=new Promise((ok,no)=>{if(window.YT?.Player)return ok(window.YT);const prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{prev?.();ok(window.YT)};const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>{ytApiP=null;no(new Error('유튜브 플레이어를 불러오지 못했습니다'))};document.head.append(sc);setTimeout(()=>no(new Error('유튜브 응답 없음')),12000)}));
-async function ytLivePlay(sec,box,ch,vid,note){
- if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',vid?'https://www.youtube.com/embed/'+vid+'?autoplay=1':'https://www.youtube.com/embed/live_stream?channel='+ch+'&autoplay=1');w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));box.append(w);return mstatus(sec,note)}
- sec.querySelector('.viewerTitle').dataset.tvch=ch;let YTo;try{YTo=await ytApi()}catch(e){const f=document.createElement('iframe');f.src='https://www.youtube.com/embed/'+(vid||('live_stream?channel='+ch))+(vid?'?':'&')+'autoplay=1';f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.style.cssText='width:100%;height:100%;border:0';box.append(f);return mstatus(sec,note)}
- const fallback=()=>{box.querySelector('.ytbox')?.remove();const f=document.createElement('iframe');f.className='ytbox';f.src='https://www.youtube.com/embed/live_stream?channel='+ch+'&autoplay=1';f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.style.cssText='width:100%;height:100%;border:0';box.append(f);
-  mstatus(sec,'저장된 라이브가 끝나 채널의 지금 라이브로 열었습니다. 「볼 수 없습니다」가 나오면 「↗ 채널로 이동」을 누르세요. '+note)};
- if(!vid)return fallback();
- const d=make('div',undefined,'ytbox');d.style.cssText='width:100%;height:100%';const holder=document.createElement('div');d.append(holder);box.append(d);
- new YTo.Player(holder,{width:'100%',height:'100%',videoId:vid,playerVars:{autoplay:1,playsinline:1,rel:0,origin:location.origin},
-  events:{onReady:e=>{e.target.playVideo?.();mstatus(sec,note)},onError:()=>{if(sec.querySelector('.viewerTitle').dataset.tvch===ch)fallback()}}});
-}
+// 유튜브 라이브 재생: famelack과 같은 방식(youtube-nocookie 퍼가기 + 24시간 라이브 영상 번호). 번호가 없으면 채널의 지금 라이브
+let tvTok=0;
+function ytLivePlay(sec,box,ch,vid,note){
+ const url=vid?'https://www.youtube-nocookie.com/embed/'+vid+'?autoplay=1&playsinline=1&rel=0':'https://www.youtube.com/embed/live_stream?channel='+ch+'&autoplay=1';
+ if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',url);w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));box.append(w)}
+ else{const f=document.createElement('iframe');f.src=url;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';f.style.cssText='width:100%;height:100%;border:0;background:#000';box.append(f)}
+ mstatus(sec,note+(vid?'':' (저장된 라이브 번호가 없어 채널의 지금 라이브로 열었습니다. 안 나오면 「↻」로 목록을 새로 받거나 「↗ 채널로 이동」)'))}
+// famelack 공개 데이터(data.famelack.com)에서 최신 라이브 번호·스트림 주소를 받아 반영 (6시간 보관, 「↻」로 즉시 갱신)
+const FAME_NAME={'UChlgI3UHCOnwUGzWzbJ3H5w':'YTN','UCFt2P4SpG-Cbiwd8qscP8Fg':'YTN 2','UCcQTRi69dsVYHN3exePtZ1A':'KBS News','UCF4Wxdo3inmxP-Y59wXDsFw':'MBC News','UCkinYTS9IHqOEwR1Sze2JTw':'SBS','UCsU-I-vHLiaMfV_ceaYz5rQ':'JTBC News','UCTHCOPwqNfZ0uiKOvFyhGwg':'Yonhap News TV','UCF8AeLlUbEpKju6v1H6p8Eg':'한국경제TV','UCsRIHt5FkbGc6cQtCxt-ufA':'tvN D ENT','UCYeeEwH_s9yD9HQe4e2JuBw':'TVCHOSUN JOY'};
+const FAME_HLS={'EBS 1':'EBS 1TV','EBS 2':'EBS 2TV','EBS E':'EBS English','EBS kids':'EBS Kids','EBS+ 1':'EBS Plus 1','EBS+ 2':'EBS Plus 2','아리랑TV':'Arirang TV','TBS TV':'TBS TV'};
+async function fameData(cc,force){const k='dadamFame_'+cc;try{const c=JSON.parse(localStorage.getItem(k)||'null');if(!force&&c&&Date.now()-c.t<6*3600e3)return c.d}catch{}
+ const r=await fetch('https://data.famelack.com/tv/countries/'+cc+'.json',{cache:'no-store'});if(!r.ok)throw new Error('famelack 응답 '+r.status);const d=await r.json();try{localStorage.setItem(k,JSON.stringify({t:Date.now(),d}))}catch{}return d}
+async function tvSync(force){const d=await fameData('kr',force);const by=n=>d.find(x=>x.name===n);let n=0;
+ for(const [ch,nm] of Object.entries(FAME_NAME)){const v=(by(nm)?.sources?.youtube||[])[0]?.split('/').pop()?.slice(0,11);if(v&&/^[\w-]{11}$/.test(v)){if(YT_LIVE[ch]!==v)n++;YT_LIVE[ch]=v}}
+ for(const st of TVCH.kr){const nm=FAME_HLS[st[1]];if(!nm)continue;const u=(by(nm)?.sources?.streams||[]).find(x=>/^https:/.test(x));if(u&&st[2]!=='url:'+u){st[2]='url:'+u;n++}}
+ return n}
+window.dadamTvSync=tvSync;
+// 방송사 온에어 화면은 PC 화면 크기(1280×800)로 열고 바로보기 칸에 맞게 줄인다 (영상이 잘리지 않게)
+function fitPage(box){const el=box.querySelector('iframe,webview');if(!el)return;const W=1280,H=800;el.style.cssText='position:absolute;left:0;top:0;width:'+W+'px;height:'+H+'px;border:0;transform-origin:0 0;background:#000';
+ const fit=()=>{if(!el.isConnected)return ro.disconnect();const s=Math.min(box.clientWidth/W,box.clientHeight/H);el.style.transform='scale('+s+')';el.style.left=((box.clientWidth-W*s)/2)+'px';el.style.top=((box.clientHeight-H*s)/2)+'px'};const ro=new ResizeObserver(fit);ro.observe(box);fit()}
 async function playTV(st,btn){
- const sec=$('tv'),box=sec.querySelector('.viewerbox');stopRadio();stopTV();stopOtherViews('tv');
+ const sec=$('tv'),box=sec.querySelector('.viewerbox'),tok=++tvTok;stopRadio();stopTV();stopOtherViews('tv');
  sec.querySelectorAll('.ch').forEach(b=>b.classList.toggle('on',b===btn));sec.querySelector('.viewerTitle').textContent=st[1];
  const [k,v]=[st[2].slice(0,st[2].indexOf(':')),st[2].slice(st[2].indexOf(':')+1)];tvPage=st[3]||'';siteUrl.tv=tvPage;box.textContent='';
  const frame=(url,note)=>{if(isApp){const w=document.createElement('webview');w.setAttribute('partition','persist:dadam-player');w.setAttribute('src',url);w.addEventListener('dom-ready',()=>w.insertCSS(VIEW_CSS).catch(()=>{}));box.append(w)}
   else{const f=document.createElement('iframe');f.src=url;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';f.style.cssText='width:100%;height:100%;border:0;background:#111';box.append(f)}
   mstatus(sec,note)};
  const tabNote=isApp?'재생 중 · 녹음(REC)을 누르면 이 PC에서 나는 소리를 녹음합니다.':'녹음(REC)을 누르면 공유할 화면을 묻습니다. 「이 탭」을 고르고 「탭 오디오도 공유」를 켜 주세요.';
- if(k===YT.slice(0,-1)){tvPage='https://www.youtube.com/channel/'+v+'/live';siteUrl.tv=tvPage;mstatus(sec,'라이브 찾는 중…');
-  let vid=YT_LIVE[v]||'';
-  if(isApp){try{const h=await (await fetch(prox(tvPage))).text();const m=h.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);if(m)vid=m[1]}catch(e){}}
-  return ytLivePlay(sec,box,v,vid,tabNote)}
- if(k==='page')return frame(v,isApp?tabNote+' (방송사 화면 · 로그인·이용권이 필요한 채널도 있습니다)':'방송사가 다른 사이트 안 표시를 막으면 빈 화면이 나옵니다. 그때는 「↗ 채널로 이동」으로 새 탭에서 보고, 녹음할 때 그 탭을 고르세요.');
+ if(k==='ytv'){tvPage='https://www.youtube.com/watch?v='+v;siteUrl.tv=tvPage;return ytLivePlay(sec,box,'',v,tabNote)}
+ if(k===YT.slice(0,-1)){tvPage='https://www.youtube.com/channel/'+v+'/live';siteUrl.tv=tvPage;await tvSyncP;if(tok!==tvTok)return;return ytLivePlay(sec,box,v,YT_LIVE[v]||'',tabNote)}
+ if(k==='page'){frame(v,isApp?tabNote+' (방송사 화면 · 로그인·이용권이 필요한 채널도 있습니다)':'방송사 화면을 바로보기 크기에 맞춰 줄여 보여 줍니다. 막히면 「↗ 채널로 이동」으로 새 탭에서 보고, 녹음할 때 그 탭을 고르세요.');fitPage(box);return}
+ if(false)return frame(v,isApp?tabNote+' (방송사 화면 · 로그인·이용권이 필요한 채널도 있습니다)':'방송사가 다른 사이트 안 표시를 막으면 빈 화면이 나옵니다. 그때는 「↗ 채널로 이동」으로 새 탭에서 보고, 녹음할 때 그 탭을 고르세요.');
  // HLS: 영상 태그로 재생하고, 소리는 녹음용으로도 넘긴다
  if(!isApp&&/^http:/.test(v)){box.append(make('p','이 채널은 보안 연결(https)이 아닌 주소라 웹판에서는 재생할 수 없습니다. PC판에서 보거나 「↗ 채널로 이동」을 누르세요.','viewerempty'));return mstatus(sec,'웹판에서 재생할 수 없는 채널입니다.')}
  mstatus(sec,'연결 중…');
  if(!tvEl){tvEl=document.createElement('video');tvEl.crossOrigin='anonymous';tvEl.playsInline=true;tvEl.controls=false}
  tvEl.style.cssText='width:100%;height:100%;background:#000;object-fit:contain';box.append(tvEl);
  try{
-  const url=k==='kbs'?await resolveStream(st[2]):v;
+  const url=k==='kbs'?await resolveStream(st[2]):v;if(tok!==tvTok)return;
   if(window.Hls&&Hls.isSupported()){tvHls=new Hls({xhrSetup:(xhr,u)=>{if(isApp&&/^https?:/i.test(u))xhr.open('GET',prox(u),true)}});tvHls.loadSource(isApp?url:url);tvHls.attachMedia(tvEl);
    await new Promise((ok,no)=>{tvHls.on(Hls.Events.MANIFEST_PARSED,ok);tvHls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)no(new Error(d.details||d.type))});setTimeout(()=>no(new Error('응답 없음')),15000)})}
   else tvEl.src=url;
@@ -1044,27 +1051,26 @@ function renderTV(cc='kr'){const col=$('tv').querySelector('.chcol');col.textCon
 const TV_COUNTRIES=[['kr','🇰🇷 대한민국'],['us','🇺🇸 미국','en'],['gb','🇬🇧 영국','en'],['jp','🇯🇵 일본','ja'],['cn','🇨🇳 중국','zh'],['tw','🇹🇼 대만','zh'],['hk','🇭🇰 홍콩','zh'],['sg','🇸🇬 싱가포르','en'],['ca','🇨🇦 캐나다','en'],['au','🇦🇺 호주','en'],['in','🇮🇳 인도','en'],['fr','🇫🇷 프랑스'],['de','🇩🇪 독일'],['es','🇪🇸 스페인'],['it','🇮🇹 이탈리아'],['vn','🇻🇳 베트남'],['th','🇹🇭 태국'],['ph','🇵🇭 필리핀','en']];
 const TV_GROUP={News:'뉴스',General:'종합',Business:'경제',Entertainment:'오락',Movies:'영화',Series:'드라마',Documentary:'다큐',Education:'교육',Culture:'문화',Sports:'스포츠',Music:'음악',Kids:'어린이',Lifestyle:'생활',Science:'과학',Weather:'날씨',Travel:'여행'};
 const TV_SKIP=/Shop|Religious|XXX|Adult|Undefined|Legislative|Auto|Outdoor|Cooking|Animation|Classic|Comedy|Family|Relax|Public/;
-async function loadCountry(cc){
- if(TVCH[cc])return TVCH[cc];
- const r=await fetch('https://iptv-org.github.io/iptv/countries/'+cc+'.m3u');if(!r.ok)throw new Error('목록 응답 '+r.status);
- const L=(await r.text()).split(/\r?\n/),seen=new Set(),out=[];
- for(let i=0;i<L.length;i++){if(!L[i].startsWith('#EXTINF'))continue;const url=(L[i+1]||'').trim();if(!/^https?:\/\//.test(url))continue;
-  if(!isApp&&!/^https:/.test(url))continue; // 웹판은 보안 주소만 재생 가능
-  const g=(L[i].match(/group-title="([^"]*)"/)||[,''])[1],cats=g.split(';').filter(Boolean);
-  if(!cats.length||cats.some(c=>TV_SKIP.test(c)))continue;const c0=cats.find(c=>TV_GROUP[c]);if(!c0)continue;
-  let nm=L[i].slice(L[i].lastIndexOf(',')+1).replace(/\s*\[[^\]]*\]/g,'').replace(/\s*\(\d{3,4}p\)/g,'').trim();
-  if(!nm||seen.has(nm.toLowerCase()))continue;seen.add(nm.toLowerCase());out.push([TV_GROUP[c0],nm,'url:'+url,'',/Not 24\/7/.test(L[i])])}
- const order=Object.values(TV_GROUP);out.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));
- return TVCH[cc]=out.slice(0,60)}
+async function loadCountry(cc,force){
+ if(TVCH[cc]&&!force)return TVCH[cc];
+ const d=await fameData(cc,force),out=[],seen=new Set();
+ for(const x of d){const nm=String(x.name||'').trim();if(!nm||seen.has(nm.toLowerCase())||/shop|teleshop|home ?shopping|qvc|hsn|church|bible|gospel|islam|quran|religio|adult|xxx|홈쇼핑|쇼핑/i.test(nm))continue;
+  const yt=(x.sources?.youtube||[])[0],hs=(x.sources?.streams||[]).filter(u=>/^https?:/.test(u)),h=hs.find(u=>/^https:/.test(u))||(isApp?hs[0]:'');
+  let src='';if(yt){const v=yt.split('/').pop().slice(0,11);src='ytv:'+v}else if(h)src='url:'+h;if(!src)continue;
+  seen.add(nm.toLowerCase());out.push([src.startsWith('ytv:')?'유튜브 라이브':'방송',nm,src,'',false,x.isGeoBlocked])}
+ out.sort((a,b)=>(a[0]==='방송')-(b[0]==='방송'));return TVCH[cc]=out.slice(0,80)}
 window.dadamTV={TVCH,renderTV,playTV,stopTV,loadCountry};
-renderTV('kr');
+let tvSyncP=Promise.resolve();
+renderTV('kr');tvSyncP=tvSync(false).catch(()=>0);
 (()=>{const sel=$('tv').querySelector('.tvCountry');if(!sel)return;sel.textContent='';
  for(const [v,t] of TV_COUNTRIES){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o)}
+ const rb=make('button','↻','tvRefresh');rb.type='button';rb.title='famelack에서 채널 주소(유튜브 라이브 번호·방송 주소)를 새로 받아 반영합니다';sel.after(rb);
+ rb.onclick=async()=>{const cc=sel.value;rb.disabled=true;mstatus($('tv'),'채널 주소를 새로 받는 중…');try{let n;if(cc==='kr'){n=await tvSync(true);renderTV('kr')}else{const before=JSON.stringify(TVCH[cc]||[]);await loadCountry(cc,true);renderTV(cc);n=before===JSON.stringify(TVCH[cc])?0:TVCH[cc].length}mstatus($('tv'),'새로 받았습니다 · 바뀐 주소 '+n+'곳 (famelack 공개 데이터)')}catch(e){mstatus($('tv'),'새로 받지 못했습니다: '+e.message)}finally{rb.disabled=false}};
  sel.onchange=async()=>{const cc=sel.value,sec=$('tv'),col=sec.querySelector('.chcol'),c=TV_COUNTRIES.find(x=>x[0]===cc);
   if(cc!=='kr'){col.textContent='';col.append(make('p','채널 목록을 불러오는 중…','tvnote'))}
   try{await loadCountry(cc);renderTV(cc);if(!TVCH[cc].length)col.append(make('p','이 나라는 지금 재생할 수 있는 공개 채널이 없습니다.','tvnote'))
    const lang=sec.querySelector('.optLang');if(lang)lang.value=c&&c[2]&&[...lang.options].some(o=>o.value===c[2])?c[2]:'ko';
-   mstatus(sec,cc==='kr'?'채널을 고르세요.':c[1]+' 채널 '+TVCH[cc].length+'개 (iptv-org 공개 목록) · 음성 언어를 '+(c[2]?'맞춰 두었습니다. 「AI 모델 사용」을 켜면 한국어 번역 자막도 나옵니다.':'한국어로 두었습니다. 받아쓰기는 그 나라 말로 됩니다.'))}
+   mstatus(sec,cc==='kr'?'채널을 고르세요.':c[1]+' 채널 '+TVCH[cc].length+'개 (famelack 공개 데이터) · 음성 언어를 '+(c[2]?'맞춰 두었습니다. 「AI 모델 사용」을 켜면 한국어 번역 자막도 나옵니다.':'한국어로 두었습니다. 받아쓰기는 그 나라 말로 됩니다.'))}
   catch(e){col.textContent='';col.append(make('p','채널 목록을 불러오지 못했습니다 ('+e.message+').','tvnote'))}}})();
 // 화면 만들기
 (()=>{
