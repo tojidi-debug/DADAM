@@ -876,3 +876,5 @@ a.fbrand,a.fbrand:hover,a.fbrand:visited,a.fbrand:active{text-decoration:none;co
 #liveCard .live:empty{background:url(img/mascot_mic.png) center 46%/52px no-repeat}
 section.media .viewerempty::before{content:'';display:block;width:64px;height:64px;margin:0 auto 10px;background:url(img/mascot_circle.png) center/contain no-repeat;opacity:.95}
 .dlver.soon::after{content:'';display:inline-block;width:16px;height:16px;margin-left:4px;vertical-align:-3px;background:url(img/mascot_circle.png) center/contain no-repeat}
+/* 바로보기 화면 너비를 헤더와 같게(1200) — 넓은 화면에서 지나치게 커지지 않고 플로팅 메뉴와 겹치지 않음 */
+@media (min-width:1361px){main:has(> section.media:not([hidden])){padding-left:max(32px,calc((100% - 1200px)/2))!important;padding-right:max(32px,calc((100% - 1200px)/2))!important}}

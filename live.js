@@ -927,6 +927,7 @@ async function playRadio(st,btn){
   console.warn('radio fail',e.message);mstatus(sec,'이 채널을 바로 재생하지 못했습니다 ('+e.message+'). 「채널로 이동」을 누르면 방송사 화면에서 들을 수 있습니다.'+(isApp?'':' (웹판은 녹음할 때 그 탭을 고르고 「탭 오디오도 공유」를 켜세요)'));
  }
 }
+const MASCOT=new Image();MASCOT.src='img/mascot_circle.png';
 function drawWave(cv){ // 영상 없이 잔잔한 물결만: 소리 크기를 천천히 따라 높이만 살짝 바뀐다
  const g=cv.getContext('2d'), d=new Uint8Array(1024), W=cv.width, H=cv.height;let ph=0, lv=0, al=1;
  const waves=[[1.6,.55,'#ff9a4a',3],[2.3,.35,'#f3b87788',2],[1.1,.25,'#f3b87744',2]];
@@ -936,7 +937,8 @@ function drawWave(cv){ // 영상 없이 잔잔한 물결만: 소리 크기를 �
   g.globalAlpha=1;g.fillStyle='#16100c';g.fillRect(0,0,W,H);
   al+=((cv.parentElement?.querySelector('.capline')?.3:1)-al)*.03;g.globalAlpha=al; // 자막이 나오면 물결은 뒤에서 연하게
   for(const [f,a,c,w] of waves){g.strokeStyle=c;g.lineWidth=w;g.beginPath();
-   for(let x=0;x<=W;x+=6){const t=x/W, env=Math.sin(Math.PI*t), y=H/2+Math.sin(t*Math.PI*2*f+ph*(1+f*.3))*H*.18*a*(.25+lv)*env;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}};
+   for(let x=0;x<=W;x+=6){const t=x/W, env=Math.sin(Math.PI*t), y=H/2+Math.sin(t*Math.PI*2*f+ph*(1+f*.3))*H*.18*a*(.25+lv)*env;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}
+  if(MASCOT.complete&&MASCOT.naturalWidth){const m=Math.min(H*.3,W*.12),bob=Math.sin(ph*2.2)*m*.04*(1+lv*2);g.drawImage(MASCOT,(W-m)/2,H*.2-m/2+bob,m,m)}};
  step();
 }
 const mstatus=(sec,t)=>{sec.querySelector('.mStatus').textContent=t};
@@ -991,6 +993,7 @@ const TVCH={kr:[
  ['지상파','KBS1','kbs:11',KBS(11)],['지상파','KBS2','kbs:12',KBS(12)],['지상파','MBC','page:https://onair.imbc.com/','https://onair.imbc.com/'],['지상파','SBS','page:https://www.sbs.co.kr/live/S01','https://www.sbs.co.kr/live/S01'],['종편·보도','JTBC','page:https://onair.jtbc.co.kr/','https://onair.jtbc.co.kr/'],['종편·보도','tvN','page:https://www.tving.com/','https://www.tving.com/'],['종편·보도','TV조선','url:http://onair.cdn.tvchosun.com/origin1/_definst_/tvchosun_s1/playlist.m3u8','https://broadcast.tvchosun.com/onair/on.cstv'],['종편·보도','채널A','url:http://channelalive.ktcdn.co.kr/chalivepc/_definst_/atv2/playlist.m3u8','https://www.ichannela.com/'],['오락·연예','tvN D ENT',YT+'UCsRIHt5FkbGc6cQtCxt-ufA'],['오락·연예','TV조선 JOY',YT+'UCYeeEwH_s9yD9HQe4e2JuBw'],['오락·연예','TBS TV',YT+'UC5HSw5OY2vfVFSihpiB-AVQ'],['교육','EBS 1','url:https://ebsonair.ebs.co.kr/ebs1familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS 2','url:https://ebsonair.ebs.co.kr/ebs2familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS E','url:https://ebsonair.ebs.co.kr/plus3familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS kids','url:https://ebsonair.ebs.co.kr/ebsufamilypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS+ 1','url:https://ebsonair.ebs.co.kr/plus1familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['교육','EBS+ 2','url:https://ebsonair.ebs.co.kr/plus2familypc/familypc1m/playlist.m3u8','https://www.ebs.co.kr/onair'],['기타','아리랑TV','url:https://amdlive-ch04-ctnd-com.akamaized.net/arirang_4ch/smil:arirang_4ch.smil/playlist.m3u8','https://www.arirang.com/'],['기타','아리랑TV World','url:http://amdlive-ch01.ctnd.com.edgesuite.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8','https://www.arirang.com/'],['기타','국회방송','page:https://www.natv.go.kr/','https://www.natv.go.kr/']]};
 // 유튜브 채널별 24시간 라이브 영상 번호 (2026-12-24 확인). 라이브가 바뀌면 PC판은 채널 라이브 화면에서 새 번호를 찾고, 웹판은 다음 방법으로 넘어간다
 const YT_LIVE={"UChlgI3UHCOnwUGzWzbJ3H5w": "9Qh1cWh_RHs", "UCcQTRi69dsVYHN3exePtZ1A": "0MOYlhl0thE", "UCF4Wxdo3inmxP-Y59wXDsFw": "8ldGIeE3-78", "UCkinYTS9IHqOEwR1Sze2JTw": "UbKBtaEZeP4", "UCsU-I-vHLiaMfV_ceaYz5rQ": "IpFiyLsmKq4", "UCTHCOPwqNfZ0uiKOvFyhGwg": "sFf89gvKmdY", "UCfq4V1DAuaojnr2ryvWNysw": "7D04bPf22N4", "UCWlV3Lz_55UaX4JsMj-z__Q": "XaljBh8WS3k", "UCG9aFJTZ-lMCHAiO1KJsirg": "c4QDSM9IT54", "UCsRIHt5FkbGc6cQtCxt-ufA": "WpvCQaOxA7s", "UCYeeEwH_s9yD9HQe4e2JuBw": "VdAL6mPD8sU", "UCF8AeLlUbEpKju6v1H6p8Eg": "XCL51C8fuu4", "UC5HSw5OY2vfVFSihpiB-AVQ": "aIh7y0IS63k"};
+const tvProxOk=u=>{try{const h=new URL(u).hostname;return /(^|\.)(kbs\.co\.kr|imbc\.com|sbs\.co\.kr|ytn\.co\.kr|ebs\.co\.kr|cbs\.co\.kr|tvchosun\.com|ktcdn\.co\.kr|ctnd\.com|edgesuite\.net|akamaized\.net|tbs\.seoul\.kr)$/i.test(h)}catch{return false}}; // PC판: 이 방송사들은 앱이 대신 받아 녹음까지 되게 한다 (그 밖의 나라 채널은 직접)
 let tvEl=null,tvHls=null,tvCtx=null,tvDest=null,tvOut=null,tvPage='';
 const tvCap=()=>tvEl&&!tvEl.paused&&tvDest?tvDest.stream:null;
 window.dadamTvCap=tvCap;
@@ -1034,7 +1037,7 @@ async function playTV(st,btn){
  tvEl.style.cssText='width:100%;height:100%;background:#000;object-fit:contain';box.append(tvEl);
  try{
   const url=k==='kbs'?await resolveStream(st[2]):v;if(tok!==tvTok)return;
-  if(window.Hls&&Hls.isSupported()){tvHls=new Hls({xhrSetup:(xhr,u)=>{if(isApp&&/^https?:/i.test(u))xhr.open('GET',prox(u),true)}});tvHls.loadSource(isApp?url:url);tvHls.attachMedia(tvEl);
+  if(window.Hls&&Hls.isSupported()){tvHls=new Hls({xhrSetup:(xhr,u)=>{if(isApp&&tvProxOk(u))xhr.open('GET',prox(u),true)}});tvHls.loadSource(isApp?url:url);tvHls.attachMedia(tvEl);
    await new Promise((ok,no)=>{tvHls.on(Hls.Events.MANIFEST_PARSED,ok);tvHls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)no(new Error(d.details||d.type))});setTimeout(()=>no(new Error('응답 없음')),15000)})}
   else tvEl.src=url;
   await tvEl.play();

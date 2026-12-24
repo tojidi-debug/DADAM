@@ -2009,3 +2009,8 @@ setTimeout(()=>{const ib=$('importBtn'),mt=document.querySelector('.recrow .mtli
 
 /* ---------- 62. 맨 위로(↑) 동그란 버튼을 떠 있는 막대 맨 아래로 (스크롤하면 나타남) ---------- */
 (()=>{const mv=()=>{const d=$('sideDock'),t=document.querySelector('.totop');if(!d||!t)return;if(d.lastElementChild!==t)d.append(t);t.classList.add('indock')};setTimeout(mv,400);setInterval(mv,2000)})();
+
+/* ---------- 63. 설치형 앱(PWA): github.io 웹판에서만 서비스워커 등록 · 앱으로 열리면 표시 ---------- */
+(()=>{if(location.hostname==='tojidi-debug.github.io'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+ if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.body.classList.add('isapp');
+ if(/[?&]install=1/.test(location.search))setTimeout(()=>{try{show('download')}catch{}},600)})();
