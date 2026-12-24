@@ -846,3 +846,9 @@ section.media.recmode .liveSlot #liveCard .live{max-height:max(160px,calc(100vh 
  .dlhead{flex-direction:column;align-items:stretch}
 }
 @media (max-width:640px){section.media .radiorec{flex-wrap:wrap!important;overflow:visible!important;row-gap:5px}}
+/* 다운로드: PC판 · 앱판을 한 행에 2단으로 */
+.dlcard{max-width:none!important;display:grid;grid-template-columns:1fr 1fr;gap:0 14px;align-items:start}
+.dlcard>h2,.dlcard>.dlnote,.dlcard>.dlprog{grid-column:1/-1}
+.dlcard .dlsec{margin:6px 0;height:calc(100% - 12px);box-sizing:border-box}
+.dlcard .dlhead{flex-wrap:wrap}
+@media (max-width:900px){.dlcard{grid-template-columns:1fr}}
