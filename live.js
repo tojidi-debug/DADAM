@@ -622,7 +622,9 @@ $('start').onclick=async()=>{
    }else if(!wasmReady)await localReady(' 로컬 AI는 화자 구분이 없고 정확도·속도가 낮습니다. 화자 구분과 실시간 표시가 필요하면 ⚙ 설정에서 Gemini Flash를 선택하세요.');
    liveOn=true;
   }catch(e){liveNote='실시간 전사 없이 녹음만 진행합니다 ('+e.message+').'}
-  const source=media?'pc':$('recSource').value, useMic=source!=='pc', usePc=source!=='mic', tracks=[];let micStream=null, pcStream=null;
+  let source=media?'pc':$('recSource').value, useMic=source!=='pc', usePc=source!=='mic', spk=false;const tracks=[];let micStream=null, pcStream=null;
+  // 휴대폰 브라우저에는 탭·화면 소리 캡처(getDisplayMedia)가 없다 → 마이크로 스피커 소리를 받는다
+  if(usePc&&!(media?.id==='tv'&&tvCap())&&!(media?.id==='radio'&&radioCap())&&!navigator.mediaDevices.getDisplayMedia){spk=source==='pc';usePc=false;useMic=true;source='mic';liveNote=(liveNote?liveNote+' ':'')+'이 기기는 재생 소리를 직접 녹음할 수 없어 마이크로 녹음합니다. 스피커 소리를 키워 주세요.';notice('이 기기는 재생 소리 직접 녹음을 지원하지 않아 마이크로 녹음합니다.')}
   if(usePc&&media?.id==='tv'&&tvCap()){pcStream=tvCap();tracks.push(...pcStream.getAudioTracks())} // TV(HLS): 재생 중인 방송 소리만 받는다
   else if(usePc&&media?.id==='radio'&&radioCap()){pcStream=radioCap();tracks.push(...pcStream.getAudioTracks())} // 라디오: 재생 중인 소리를 그대로 받는다(다른 PC 소리 섞이지 않음)
   else if(usePc){ // 재생 소리: PC판은 이 PC에서 나는 소리 전체, 웹판은 고른 탭의 소리(탭 오디오 공유 체크 필요)
@@ -632,7 +634,7 @@ $('start').onclick=async()=>{
    tracks.push(...pcStream.getAudioTracks());
    pcStream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(!rec||rec.state==='inactive')return;const m='⚠ 탭 공유가 중지되어 재생 소리(유튜브·웹세미나)는 이제 녹음·받아쓰기되지 않습니다'+(source==='both'?'. 마이크 소리는 계속 녹음합니다.':'. 다시 받으려면 정지 후 다시 녹음하세요. 여기까지 녹음·스크립트는 그대로 남습니다.');status('recordStatus',m);notice(m)})); // v0.4.5b: 「공유 중지」를 알린다
   }
-  if(useMic){micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:usePc,noiseSuppression:$('noiseCut').checked&&!(window.dadamRnOn&&window.dadamRnOn()),autoGainControl:false}});if(window.dadamRnnoise)micStream=await window.dadamRnnoise(micStream); /* 자동으로 키우지 않는다(마이크 음량은 낮게/보통 유지) */tracks.push(...micStream.getAudioTracks())}
+  if(useMic){micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:usePc,noiseSuppression:!spk&&$('noiseCut').checked&&!(window.dadamRnOn&&window.dadamRnOn()),autoGainControl:false}});if(window.dadamRnnoise)micStream=await window.dadamRnnoise(micStream); /* 자동으로 키우지 않는다(마이크 음량은 낮게/보통 유지) */tracks.push(...micStream.getAudioTracks())}
   stream=new MediaStream(tracks);
   ctx=new AudioContext({sampleRate:RATE});recRate=ctx.sampleRate;
   await ctx.audioWorklet.addModule(workletUrl);

@@ -1430,6 +1430,8 @@ for(const sec of document.querySelectorAll('section.media')){
    finally{now=null;paintQ()}}
   running=false;const f=all.filter(x=>x.st==='fail').length;status('recordStatus','여러 파일 받아쓰기 끝'+(f?' · 실패 '+f+'개는 목록의 「다시」로 다시 받아쓸 수 있습니다':' · 「최근 회의 기록」에서 하나씩 확인하세요.'))}
  window.dadamQueue=items=>{for(const x of items){x.st='wait';x.msg='';all.push(x);queue.push(x)}paintQ();runQueue()};
+ // 휴대폰 등 파일 선택 창이 없는 브라우저: 여러 개 고르면 같은 진행 목록(진행률·실패 시 다시)으로 받아쓴다
+ {const fi=$('file');if(fi){fi.multiple=true;const one=fi.onchange;fi.onchange=e=>{const fs=[...(e.target.files||[])];if(fs.length>1){e.target.value='';window.dadamQueue(fs.map(f=>({file:f,name:f.name})))}else return one?.(e)}}}
  const AUD=/\.(mp3|m4a|wav|wma|aac|flac|ogg|amr|webm|mp4|mov|mkv|3gp|json|txt)$/i;
  addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files'))e.preventDefault()});
  addEventListener('drop',async e=>{const fs=[...(e.dataTransfer?.files||[])].filter(f=>AUD.test(f.name));if(!fs.length)return;
