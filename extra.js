@@ -2139,3 +2139,52 @@ addEventListener('keydown',e=>{if(e.key!=='Escape')return;let n=0;
  btn.onclick=openList;
  (async()=>{for(let i=0;i<30&&!db;i++)await new Promise(r=>setTimeout(r,300));refresh().catch(()=>{})})();
 })();
+
+/* ---------- 52. 복습 퀴즈 (Alt 참고): 회의 내용을 문제로 다시 보기 · 기본은 이 PC에서 스크립트 원문으로, 「AI 모델 사용」을 켜면 Gemini ---------- */
+(()=>{
+ const segs=p=>(p?.segments||[]).filter(s=>s.text?.trim()&&!/^\[/.test(s.text));
+ const AMT=/\d[\d,.]*\s*(?:억|만|천|백만)?\s*(?:원|%|개월|년|명|건|개|주|일)|[일이삼사오육칠팔구십백천]+\s*(?:억|만)\s*원/;
+ const DATE=/\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}일까지|다음\s*주\s*[월화수목금]요일/;
+ const seek=t=>{const a=$('reviewAudio');if(a&&!a.hidden){a.currentTime=Math.max(0,+t||0);a.play().catch(()=>{})}const i=current?.segments.findIndex((s,k,arr)=>s.start<=t&&(!arr[k+1]||arr[k+1].start>t));document.querySelectorAll('#segments .seg')[i]?.scrollIntoView({block:'center',behavior:'smooth'})};
+ // 내 PC: 금액·날짜·핵심 용어가 든 발언에서 그 낱말을 빈칸으로 (문장을 지어내지 않음)
+ function localQuiz(p,n=8){
+  const S=segs(p),terms=(typeof meetTermsFrom==='function'?meetTermsFrom(S.map(s=>s.text).join(' ')):[]).slice(0,20),used=new Set(),out=[];
+  const cand=[];for(const s of S){const t=s.text.length>160?s.text.slice(0,160)+'…':s.text;
+   let m=t.match(DATE)||t.match(AMT),kind=m?(DATE.test(m[0])?'날짜':'숫자'):'';let a=m?.[0].trim();
+   if(!a){const w=terms.find(w=>t.includes(w)&&!used.has(w));if(w){a=w;kind='용어'}}
+   if(a&&a.length>=2&&!used.has(a))cand.push({q:t.replace(a,'＿＿＿'),a,t:s.start,kind,w:kind==='용어'?1:2})}
+  // 숫자·날짜 문제를 먼저, 회의 앞뒤로 고르게
+  const step=Math.max(1,Math.floor(cand.length/n));
+  for(const x of [...cand.filter(c=>c.w===2),...cand.filter(c=>c.w===1)]){if(out.length>=n)break;if(used.has(x.a))continue;used.add(x.a);out.push(x)}
+  return out.sort((a,b)=>a.t-b.t).slice(0,n);
+ }
+ function parseAI(r){const out=[];for(const ln of String(r).split('\n')){const m=ln.match(/Q\s*[:：]\s*(.+?)\s*\|\s*A\s*[:：]\s*(.+?)\s*\|\s*T\s*[:：]\s*\[?(\d{1,2}):(\d{2})(?::(\d{2}))?/i);if(m){const t=m[5]!==undefined?(+m[3])*3600+(+m[4])*60+(+m[5]):(+m[3])*60+(+m[4]);out.push({q:m[1],a:m[2],t,kind:'AI'})}}return out}
+ function showQuiz(p,list,how){
+  const d=document.createElement('dialog');d.className='ask quizdlg';
+  const head=make('p','📝 복습 퀴즈 · '+list.length+'문제 ('+how+')'),box=make('div',undefined,'quizbox');
+  let shown=0;const cnt=make('span','','quizcnt');const paint=()=>cnt.textContent='정답 확인 '+shown+'/'+list.length;
+  list.forEach((x,i)=>{const r=make('div',undefined,'quizrow');
+   const q=make('div',(i+1)+'. '+x.q,'quizq'),a=make('div','정답: '+x.a,'quiza');a.hidden=true;
+   const bs=make('div',undefined,'quizbtns'),see=make('button','정답 보기','compact outline'),go=make('button','▶ '+fmt(x.t),'compact outline');see.type=go.type='button';
+   see.onclick=()=>{if(a.hidden){a.hidden=false;shown++;paint()}see.disabled=true};go.title='이 발언부터 듣기';go.onclick=()=>{d.close();d.remove();seek(x.t)};
+   bs.append(see,go);r.append(q,a,bs);box.append(r)});
+  const row=make('div',undefined,'askrow'),all=make('button','정답 모두 보기','compact outline'),cl=make('button','닫기','compact outline');all.type=cl.type='button';
+  all.onclick=()=>{box.querySelectorAll('.quiza').forEach(a=>a.hidden=false);box.querySelectorAll('.quizbtns button:first-child').forEach(b=>b.disabled=true);shown=list.length;paint()};
+  cl.onclick=()=>{d.close();d.remove()};row.append(cnt,all,cl);paint();
+  d.append(head,box,row);document.body.append(d);d.showModal();
+ }
+ async function run(){
+  const p=current;if(!p)return;const S=segs(p);if(S.length<3)return notice('퀴즈를 만들 스크립트가 부족합니다.');
+  let u=false;try{u=await window.dadamUseAI('복습 퀴즈')}catch(e){}
+  if(u){try{await geminiReady('현재 스크립트(글자)를 Google Gemini에 보내 복습 퀴즈를 만들까요? 기밀 자료는 보내지 마세요.');
+    const r=await geminiCall([{text:'아래 회의 스크립트로 복습 퀴즈 6문제를 만드세요. 스크립트에 있는 사실만, 금액·날짜·결정사항·할 일 위주로. 한 줄에 한 문제, 형식은 정확히 "Q: 질문 | A: 짧은 정답 | T: mm:ss(근거 발언 시각)". 다른 말은 쓰지 마세요.\n\n'+transcript()}],{temperature:0.2});
+    const l=parseAI(r);if(l.length&&current===p)return showQuiz(p,l,'Gemini · 정답은 원음과 대조하세요')}catch(e){}}
+  const l=localQuiz(p);if(!l.length)return notice('빈칸으로 만들 금액·날짜·용어를 찾지 못했습니다.');
+  showQuiz(p,l,'내 PC · 스크립트 원문 빈칸');
+ }
+ const add=()=>{const bar=typeof reviewBar==='function'?reviewBar():$('rvBar');if(!bar||bar.querySelector('.quizbtn'))return;
+  const b=make('button','📝 퀴즈','compact outline quizbtn');b.type='button';b.title='회의 내용을 빈칸 문제로 복습 (금액·날짜·용어 · 시각을 누르면 그 부분 재생)';b.onclick=run;bar.append(b)};
+ setTimeout(add,0);
+ const st=document.createElement('style');st.textContent='.quizdlg{max-width:min(640px,94vw)}.quizbox{max-height:62vh;overflow:auto;display:grid;gap:8px;margin:6px 0}.quizrow{border:1px solid #eee3dd;border-radius:8px;padding:7px 9px}.quizq{font-size:13px;line-height:1.5}.quiza{font-size:13px;color:#ac4c37;font-weight:700;margin-top:3px}.quizbtns{display:flex;gap:6px;margin-top:5px}.quizcnt{font-size:12px;color:#777;margin-right:auto;align-self:center}';
+ document.head.append(st);
+})();
