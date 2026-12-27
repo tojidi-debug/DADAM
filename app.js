@@ -199,10 +199,10 @@ function localWorkerMain(){
 }
 updateConvertAction();$('convert').onclick=()=>runAI('transcribe',$('convert'),'jobStatus');$('recheck').onclick=()=>runAI('recheck',$('recheck'),'summaryStatus');$('summary').onclick=()=>runAI('summary',$('summary'),'summaryStatus');
 
-/* ---------- 접속 확인 (웹판) : 허용된 구글 계정 이메일만 사용 ---------- */
+/* ---------- 접속 확인 (웹판) ---------- */
 function gateStart(){
  if(location.protocol==='app:'){document.body.classList.remove('locked');return} // PC 설치판은 로그인 없이 사용
- const KEY='dadam-auth-v1', norm=s=>String(s||'').trim().toLowerCase(), allowed=e=>DADAM_ALLOW.map(norm).includes(norm(e));
+ const KEY='dadam-auth-v1', norm=s=>String(s||'').trim().toLowerCase(), allowed=e=>!!(window.__dn&&__dn.h&&__dn.l.includes(__dn.h(norm(e))));
  const myIp=()=>fetch('https://api.ipify.org?format=json',{cache:'no-store'}).then(r=>r.json()).then(d=>d.ip||'').catch(()=>'');
  const unlock=email=>{document.body.classList.remove('locked');document.getElementById('gate')?.remove();addLogout(email)};
  const save=async email=>{try{localStorage.setItem(KEY,JSON.stringify({email:norm(email),ip:await myIp(),at:Date.now()}))}catch(e){}};
@@ -241,7 +241,6 @@ function gateStart(){
  }
 }
 
-// 접속 허용 이메일·구글 클라이언트 ID는 웹판 전용 파일 allow.js에 둔다(PC 설치판에는 넣지 않음)
-const DADAM_ALLOW=window.DADAM_ALLOW_LIST||[];
-const DADAM_GOOGLE_CLIENT_ID=window.DADAM_GOOGLE_ID||'';
+
+const DADAM_GOOGLE_CLIENT_ID=(window.__dn&&__dn.g)||'';
 gateStart();

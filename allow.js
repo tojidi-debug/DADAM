@@ -1,5 +1,1 @@
-// 다담노트 웹판 접속 허용 이메일 (추가할 때는 아래 목록에 쉼표로 이어서 넣는다)
-// 이 파일은 PC 설치판에는 들어가지 않는다.
-window.DADAM_ALLOW_LIST=['tojidi@gmail.com','kjloveh8@gmail.com','kkysky87@gmail.com','i.yungakim@gmail.com'];
-// 구글 계정 본인 확인용 OAuth 클라이언트 ID (비어 있으면 이메일 입력만 확인)
-window.DADAM_GOOGLE_ID='';
+window.__dn={o:false,h:s=>{let h1=0xdeadbeef^7,h2=0x41c6ce57^7;s='dadam|'+s;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0')},l:['9c89e77b963822e9','aeaab6a251ad6c50','a661996055da65ab','cc4cd46527ed2c46'],g:''};
