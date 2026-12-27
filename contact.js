@@ -1,1 +1,1 @@
-window.DADAM_CONTACT='tojidi@gmail.com';
+window.DADAM_CONTACT='bW9jLmxpYW1nQGlkaWpvdA==';
